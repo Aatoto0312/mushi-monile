@@ -61,7 +61,7 @@
   }
   function details(c){const body=open(c.name,'カード詳細');if(c.hidden){body.textContent='カードの表面は非公開です。';return;}
    const grid=document.createElement('div');grid.className='detail-grid';const art=image(c);art.className='detail-art';grid.append(art);
-   const facts=document.createElement('p');facts.className='facts';facts.textContent='印刷コスト '+c.cost+(c.hp!=null?' / 現在HP '+c.hp+' / '+c.maxHp:'')+' / '+(c.definition.color||'無色');grid.append(facts);
+   const facts=document.createElement('p');facts.className='facts';facts.textContent='印刷コスト '+c.cost+(c.hp!=null?' / 現在HP '+c.hp+' / '+c.maxHp:'')+' / '+(c.color||c.definition.color||'無色');grid.append(facts);
    const skills=document.createElement('div');skills.className='skills-text';
    for(const skill of c.skills){const p=document.createElement('p');p.textContent='現在の技：'+skill.name+' / AP '+skill.ap;skills.append(p);}
    for(const skill of c.definition.skills||[]){const p=document.createElement('p');p.textContent=skill.name+' '+(skill.effectText||skill.description||(skill.effects||[]).map(effectText).join('、'));skills.append(p);}

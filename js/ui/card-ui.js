@@ -57,8 +57,8 @@
     return colorLabel({ color: color });
   }
 
-  function getEffectiveColorValue(instance, def) {
-    return typeof global.getEffectiveColor === 'function' ? global.getEffectiveColor(instance) : def.color;
+  function getEffectiveColorValue(instance, def, state) {
+    return typeof global.getEffectiveColor === 'function' ? global.getEffectiveColor(instance,state) : def.color;
   }
 
   function modifierSummary(instance, state) {
@@ -68,7 +68,7 @@
     var baseAp = firstAttackAp(def.skills);
     var currentAp = baseAp == null ? null : effectiveAp(instance, state);
     var originalColor = def.color;
-    var currentColor = getEffectiveColorValue(instance, def);
+    var currentColor = getEffectiveColorValue(instance, def, state);
     return {
       baseHp: baseHp,
       maxHp: maxHp,

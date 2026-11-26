@@ -46,8 +46,9 @@ function prepareView(r,s,viewer){
     if(hidden)return {ref:ref(inst.instanceId),hidden:true,label:'裏向きのカード',zone};
     const d=c.getCardDefinition(inst.cardId);
     const result={ref:ref(inst.instanceId),hidden:false,zone,cardId:inst.cardId,name:d?d.name:'カード',ownerId:inst.ownerId,controllerId:pid};
+    if (d && zone === 'FOOD') result.color = c.getEffectiveColor(inst,s);
     if(d&&d.type==='INSECT'){
-      result.currentHp=inst.currentHp;result.maxHp=c.calculateMaxHp(inst,s);result.color=c.getEffectiveColor(inst);result.attacked=!!inst.attackedThisTurn;
+      result.currentHp=inst.currentHp;result.maxHp=c.calculateMaxHp(inst,s);result.color=c.getEffectiveColor(inst,s);result.attacked=!!inst.attackedThisTurn;
       result.skills=c.getEffectiveAttackSkills(s,inst).map(skill=>({name:skill.name,ap:c.getEffectiveAP(s,inst,skill.baseAp,skill)}));
     }
     if(inst.attachments)result.attachments=inst.attachments.map(a=>card(a,'ATTACHMENT',pid));

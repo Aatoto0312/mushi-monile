@@ -427,7 +427,7 @@
       var remaining=continuation.remaining;
       if(continuation.condition){
         var met=continuation.condition==='SAME_NAME_IN_OWN_DISCARD' && state.player(continuation.playerId).discard.some(function(card){return !card.faceDown&&card.instanceId!==continuation.sourceInstanceId&&getCardDefinition(card.cardId).name===repeatDef.name;});
-        if(continuation.condition==='OWN_FOOD_RGB')met=['RED','BLUE','GREEN'].every(function(color){return state.player(continuation.playerId).food.some(function(card){return !card.faceDown&&getEffectiveColor(card)===color;});});
+        if(continuation.condition==='OWN_FOOD_RGB')met=['RED','BLUE','GREEN'].every(function(color){return state.player(continuation.playerId).food.some(function(card){return !card.faceDown&&getEffectiveColor(card,state)===color;});});
         if(!met)return;
       }
       if(remaining<=0)return;
@@ -716,7 +716,7 @@
         if(!entryChoices.length)return;
         var entryPairs=[];
         if(entryEffect.exactOptionalCount===2){if(entryChoices.length<2)return;entryChoices.forEach(function(a,i){entryChoices.slice(i+1).forEach(function(b){entryPairs.push([a.instanceId,b.instanceId]);});});entryPairs.push([]);}
-        createCardSelection(state,{playerId:continuation.playerId,options:entryChoices.map(function(card){return card.instanceId;}),minSelections:continuation.optional?0:1,maxSelections:Math.min(entryEffect.maxSelections||1,entryChoices.length),allowedCombinations:entryPairs,selectionAtMostOneGroups:entryEffect.distinctColor?['RED','BLUE','GREEN','COLORLESS'].map(function(color){return entryChoices.filter(function(card){return getEffectiveColor(card)===color;}).map(function(card){return card.instanceId;});}):[],candidateZones:[entryEffect.from],selectionPurpose:'ENTRY_'+entryEffect.operation,continuation:{type:'RESOLVE_ENTRY_SELECTION',playerId:continuation.playerId,sourceInstanceId:continuation.sourceInstanceId,effect:entryEffect}});return;
+        createCardSelection(state,{playerId:continuation.playerId,options:entryChoices.map(function(card){return card.instanceId;}),minSelections:continuation.optional?0:1,maxSelections:Math.min(entryEffect.maxSelections||1,entryChoices.length),allowedCombinations:entryPairs,selectionAtMostOneGroups:entryEffect.distinctColor?['RED','BLUE','GREEN','COLORLESS'].map(function(color){return entryChoices.filter(function(card){return getEffectiveColor(card,state)===color;}).map(function(card){return card.instanceId;});}):[],candidateZones:[entryEffect.from],selectionPurpose:'ENTRY_'+entryEffect.operation,continuation:{type:'RESOLVE_ENTRY_SELECTION',playerId:continuation.playerId,sourceInstanceId:continuation.sourceInstanceId,effect:entryEffect}});return;
       }
       if(entryEffect.type==='ATTACH_FROM_ZONE_TO_OWN_INSECT'){
         var entryAttachChoices=getEntryAttachAnyCandidates(state,continuation.playerId,entryEffect);
@@ -871,7 +871,7 @@
           // A hidden food's identity must never be inspected to build its candidates.
           if(c.faceDown&&!(foodEffect.inspectOwnHidden&&foodPlayerId===source.playerId))return !foodEffect.color&&!foodEffect.cardType;
           var definition=getCardDefinition(c.cardId);
-          return (!foodEffect.cardType||definition&&definition.type===foodEffect.cardType)&&(!foodEffect.color||getEffectiveColor(c)===foodEffect.color);
+          return (!foodEffect.cardType||definition&&definition.type===foodEffect.cardType)&&(!foodEffect.color||getEffectiveColor(c,state)===foodEffect.color);
         });
         if (food.length) {
           createCardSelection(state, { playerId: source.playerId, options: food.map(function(c) { return c.instanceId; }),
@@ -1145,17 +1145,17 @@
     (definition.costModifiers || []).forEach(function (modifier) {
       if (modifier.requiresKeywordTrait && areInsectKeywordSkillsSuppressed(state,{cardId:definition.id,controllerId:playerId})) { return; }
       if(modifier.type==='PER_DISTINCT_FACE_UP_FOOD_INSECT_COLOR'){
-        var colors={};player.food.forEach(function(card){if(card.faceDown)return;var d=getCardDefinition(card.cardId);if(d&&d.type===CardTypes.INSECT)colors[getEffectiveColor(card)]=true;});
+        var colors={};player.food.forEach(function(card){if(card.faceDown)return;var d=getCardDefinition(card.cardId);if(d&&d.type===CardTypes.INSECT)colors[getEffectiveColor(card,state)]=true;});
         cost+=Object.keys(colors).length*modifier.amount;
       }
-      if(modifier.type==='PER_DISTINCT_FACE_UP_FOOD_COLOR'){var foundColors={};player.food.forEach(function(card){if(!card.faceDown){var color=getEffectiveColor(card);if(!modifier.colors||modifier.colors.indexOf(color)!==-1)foundColors[color]=true;}});cost+=Object.keys(foundColors).length*modifier.amount;}
+      if(modifier.type==='PER_DISTINCT_FACE_UP_FOOD_COLOR'){var foundColors={};player.food.forEach(function(card){if(!card.faceDown){var color=getEffectiveColor(card,state);if(!modifier.colors||modifier.colors.indexOf(color)!==-1)foundColors[color]=true;}});cost+=Object.keys(foundColors).length*modifier.amount;}
       if(modifier.type==='PER_FACE_DOWN_FOOD')cost+=Math.floor(player.food.filter(function(card){return card.faceDown;}).length/(modifier.per||1))*modifier.amount;
       if(modifier.type==='OWN_VISIBLE_FIELD_NAME'&&player.field.some(function(card){if(card.faceDown)return false;var d=getCardDefinition(card.cardId);return d&&d.name===modifier.name;}))cost+=modifier.amount;
-      if(modifier.type==='OPPONENT_FACE_UP_FOOD_COLOR_THRESHOLD'&&state.player(state.opponentOf(playerId)).food.filter(function(card){return !card.faceDown&&getEffectiveColor(card)===modifier.color;}).length>=modifier.minimum)cost+=modifier.amount;
+      if(modifier.type==='OPPONENT_FACE_UP_FOOD_COLOR_THRESHOLD'&&state.player(state.opponentOf(playerId)).food.filter(function(card){return !card.faceDown&&getEffectiveColor(card,state)===modifier.color;}).length>=modifier.minimum)cost+=modifier.amount;
       if (modifier.type === 'PER_FACE_UP_FOOD_COLOR') {
         var count = player.food.filter(function (card) {
           var foodDef = !card.faceDown && getCardDefinition(card.cardId);
-          return foodDef && foodDef.color === modifier.color;
+          return foodDef && getEffectiveColor(card,state) === modifier.color;
         }).length;
         cost += Math.floor(count / modifier.per) * modifier.amount;
       }
@@ -1176,7 +1176,7 @@
         var opponent = state.player(state.opponentOf(playerId));
         var opponentCount = opponent.food.filter(function (card) {
           var opponentFoodDef = !card.faceDown && getCardDefinition(card.cardId);
-          return opponentFoodDef && opponentFoodDef.color === modifier.color;
+          return opponentFoodDef && getEffectiveColor(card,state) === modifier.color;
         }).length;
         cost += Math.floor(opponentCount / modifier.per) * modifier.amount;
       }
@@ -1350,7 +1350,7 @@
       return !!definition&&(!effect.cardType||definition.type===effect.cardType)&&
         (!effect.familySuffixes||(definition.tags||[]).some(function(tag){return effect.familySuffixes.some(function(suffix){return tag.slice(-suffix.length)===suffix;});}))&&
         (!effect.requiredTraitName||(!areInsectKeywordSkillsSuppressed(state,card)&&!(card.runtimeFlags&&card.runtimeFlags.suppressKeywordSkills)&&(definition.passiveAbilities||[]).some(function(ability){return ability.name===effect.requiredTraitName;})))&&
-        (!effect.colors||effect.colors.indexOf(getEffectiveColor(card))!==-1)&&
+        (!effect.colors||effect.colors.indexOf(getEffectiveColor(card,state))!==-1)&&
         (!effect.nameSubstring||definition.name.indexOf(effect.nameSubstring)!==-1)&&
         (!effect.nameEquals||definition.name===effect.nameEquals)&&
         (effect.printedCostMax==null||definition.cost<=effect.printedCostMax);
@@ -1394,7 +1394,7 @@
       return {options: [], atMostOneGroups: [], selectionBounds: {minSelections: 0, maxSelections: 0}};
     }
     var cards=getEntrySelectionCandidates(state,c.playerId,c.effect).filter(function(card){return pending.options.indexOf(card.instanceId)!==-1;});
-    return {options:cards.map(function(card){return card.instanceId;}),atMostOneGroups:c.effect.distinctColor?['RED','BLUE','GREEN','COLORLESS'].map(function(color){return cards.filter(function(card){return getEffectiveColor(card)===color;}).map(function(card){return card.instanceId;});}):[]};
+    return {options:cards.map(function(card){return card.instanceId;}),atMostOneGroups:c.effect.distinctColor?['RED','BLUE','GREEN','COLORLESS'].map(function(color){return cards.filter(function(card){return getEffectiveColor(card,state)===color;}).map(function(card){return card.instanceId;});}):[]};
   }
 
   function resolveFieldEntryEffects(state, instanceId) {
@@ -1744,7 +1744,7 @@
       continuation.playerIds.forEach(function(pid){state.player(pid).food.forEach(function(food){
         if(food.faceDown)return;
         var foodDefinition=getCardDefinition(food.cardId);
-        if(foodDefinition&&foodDefinition.type===CardTypes.INSECT&&getEffectiveColor(food)===value)setFoodFace(state,food,true);
+        if(foodDefinition&&foodDefinition.type===CardTypes.INSECT&&getEffectiveColor(food,state)===value)setFoodFace(state,food,true);
       });});
     } else if(continuation.type==='CHOOSE_ATTACK_KILL_ORDER'){
       state.pendingEffect=null;
@@ -1910,13 +1910,13 @@
     if (c.type === 'FLIP_SELECTED_FOOD') {
       ids.forEach(function(id) {
         var food = findInZone(state, c.targetPlayerId, ZONES.FOOD, id);
-        if (!food || !!food.faceDown!==!!c.expectedFaceDown || (c.color&&getEffectiveColor(food)!==c.color) ||
+        if (!food || !!food.faceDown!==!!c.expectedFaceDown || (c.color&&getEffectiveColor(food,state)!==c.color) ||
             (c.cardType&&getCardDefinition(food.cardId).type!==c.cardType)) { throw new Error('現在の条件を満たすエサを選んでください'); }
       });
-      var foodFollowUp=ids.length===1&&c.followUpIfColor&&getEffectiveColor(findInZone(state,c.targetPlayerId,ZONES.FOOD,ids[0]))===c.followUpIfColor;
+      var foodFollowUp=ids.length===1&&c.followUpIfColor&&getEffectiveColor(findInZone(state,c.targetPlayerId,ZONES.FOOD,ids[0]),state)===c.followUpIfColor;
       ids.forEach(function(id){setFoodFace(state,findInZone(state,c.targetPlayerId,ZONES.FOOD,id),c.targetFaceDown!==false);});
       if(foodFollowUp){
-        var followUpFoods=state.player(c.targetPlayerId).food.filter(function(card){var definition=!card.faceDown&&getCardDefinition(card.cardId);return definition&&(!c.followUpColor||getEffectiveColor(card)===c.followUpColor)&&(!c.followUpCardType||definition.type===c.followUpCardType);});
+        var followUpFoods=state.player(c.targetPlayerId).food.filter(function(card){var definition=!card.faceDown&&getCardDefinition(card.cardId);return definition&&(!c.followUpColor||getEffectiveColor(card,state)===c.followUpColor)&&(!c.followUpCardType||definition.type===c.followUpCardType);});
         if(followUpFoods.length)createCardSelection(state,{playerId:pending.playerId,options:followUpFoods.map(function(card){return card.instanceId;}),minSelections:0,maxSelections:1,candidateZones:[ZONES.FOOD],selectionPurpose:'FLIP_FOLLOWUP_FOOD',continuation:{type:'FLIP_SELECTED_FOOD',targetPlayerId:c.targetPlayerId,expectedFaceDown:false,targetFaceDown:true,color:c.followUpColor,cardType:c.followUpCardType}});
       }
       return ids;
@@ -1954,7 +1954,7 @@
     if(c.type==='RESOLVE_ENTRY_SELECTION'){
       var legalEntries=getEntrySelectionCandidates(state,c.playerId,c.effect);
       if(ids.some(function(id){return !legalEntries.some(function(card){return card.instanceId===id;});}))throw new Error('登場時効果の対象が現在の条件を満たしません');
-      if(c.effect.distinctColor){var selectedColors={};ids.forEach(function(id){var card=legalEntries.find(function(card){return card.instanceId===id;}),color=getEffectiveColor(card);if(selectedColors[color])throw new Error('同じ色の虫は1つまでです');selectedColors[color]=true;});}
+      if(c.effect.distinctColor){var selectedColors={};ids.forEach(function(id){var card=legalEntries.find(function(card){return card.instanceId===id;}),color=getEffectiveColor(card,state);if(selectedColors[color])throw new Error('同じ色の虫は1つまでです');selectedColors[color]=true;});}
       var entryTargetPlayer=c.effect.controller==='OPPONENT'?state.opponentOf(c.playerId):c.playerId;
       // Preserve damage taken while a continuous discard-count HP bonus changes.
       // Concealed discards have no identity for other card queries, but colony
@@ -2353,7 +2353,7 @@
     }
     if (effect.type === 'MOVE_MATCHING_COLOR_INSECTS') {
       var food = insectCards(player.food), colors = {};
-      food.forEach(function (card) { var d=getCardDefinition(card.cardId); (colors[d.color]||(colors[d.color]=[])).push(card.instanceId); });
+      food.forEach(function (card) { var color=getEffectiveColor(card,state); (colors[color]||(colors[color]=[])).push(card.instanceId); });
       return { options:food,partitions:Object.keys(colors).map(function(color){return colors[color];}),minSelections: effect.minSelections, maxSelections: effect.maxSelections, zones:[ZONES.FOOD] };
     }
     if (effect.type === 'EXCHANGE_INSECTS') {
@@ -2509,7 +2509,7 @@
     var def=getCardDefinition(target.cardId);
     return (def.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='PREVENT_OPPONENT_SPELL_DAMAGE_AND_DESTRUCTION'&&
       state.turnNumber===(effect.nextOpponentTurn ? target.runtimeFlags.nextOpponentTurnAfterEntry : target.enteredFieldTurn+effect.turnAfterEntry)&&
-      (!effect.requiredFood || state.player(targetHolder.playerId).food.filter(function(food){return !food.faceDown && getEffectiveColor(food)===effect.requiredFood.color;}).length>=effect.requiredFood.minimum);});});
+      (!effect.requiredFood || state.player(targetHolder.playerId).food.filter(function(food){return !food.faceDown && getEffectiveColor(food,state)===effect.requiredFood.color;}).length>=effect.requiredFood.minimum);});});
   }
 
   function getAttackMultiplier(state, attackerColor, defender) {
@@ -2746,8 +2746,8 @@
       if (effect.type === 'MOVE_MATCHING_COLOR_INSECTS') {
         var selected = chosenIds.map(function(id){return findInZone(state,playerId,effect.from,id);});
         if (!selected.length || selected.some(function(c){return !c || c.faceDown;})) throw new Error('移動対象が不正です');
-        var firstColor=getCardDefinition(selected[0].cardId).color;
-        if (selected.some(function(c){var d=getCardDefinition(c.cardId);return d.type!==CardTypes.INSECT||d.color!==firstColor;})) throw new Error('同じ色の虫を選択してください');
+        var firstColor=getEffectiveColor(selected[0],state);
+        if (selected.some(function(c){var d=getCardDefinition(c.cardId);return d.type!==CardTypes.INSECT||getEffectiveColor(c,state)!==firstColor;})) throw new Error('同じ色の虫を選択してください');
         resumeAfterSelection(state, {
           type: 'SERIAL_ZONE_MOVES',
           moves: selected.map(function(c) {
@@ -3592,7 +3592,7 @@
       if (requirement.type !== 'FACE_UP_FOOD_COLOR_COUNT') { return false; }
       return state.player(holder.playerId).food.filter(function (card) {
         var foodDef = !card.faceDown && getCardDefinition(card.cardId);
-        return foodDef && foodDef.color === requirement.color;
+        return foodDef && getEffectiveColor(card,state) === requirement.color;
       }).length < requirement.minimum;
     })) { return []; }
     if (attacker.zone !== ZONES.FIELD) { return []; }
@@ -4364,7 +4364,16 @@
   // カード色を返す。強化カードの COLOR_OVERRIDE 効果を優先する。
   // 玉虫色の羽化等の色変更は attachment 経由で参照される。
   // COLOR_OVERRIDE が colors 配列を持つ場合、attachment.chosenColor を優先
-  function getEffectiveColor(instance) {
+  function getEffectiveColor(instance, state) {
+    if (instance.zone === ZONES.FOOD && state) {
+      for (var playerId of state.playerOrder) {
+        for (var source of state.player(playerId).field) {
+          if (source.faceDown) continue;
+          var sourceDef = getCardDefinition(source.cardId);
+          if (sourceDef && sourceDef.foodColorAura && !areInsectKeywordSkillsSuppressed(state,source)) return sourceDef.foodColorAura;
+        }
+      }
+    }
     if (instance.runtimeFlags && instance.runtimeFlags.colorOverride) { return instance.runtimeFlags.colorOverride; }
     var attachments = instance.attachments || [];
     for (var i = 0; i < attachments.length; i++) {

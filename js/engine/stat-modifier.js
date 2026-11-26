@@ -57,7 +57,7 @@
         }).length*rule.multiplier;
       }
       if(rule.type==='OWN_FACE_UP_FOOD_ALL_COLORS'){
-        var colors={};player.food.forEach(function(card){if(!card.faceDown){var foodDef=global.getCardDefinition(card.cardId);if(foodDef){colors[global.getEffectiveColor?global.getEffectiveColor(card):foodDef.color]=true;}}});
+        var colors={};player.food.forEach(function(card){if(!card.faceDown){var foodDef=global.getCardDefinition(card.cardId);if(foodDef){colors[global.getEffectiveColor?global.getEffectiveColor(card,state):foodDef.color]=true;}}});
         if((rule.colors||[]).every(function(color){return colors[color];})){total+=rule.amount;}
       }
       if(rule.type==='OWN_FOOD_MINIMUM'&&player.food.length>=rule.minimum){total+=rule.amount;}
@@ -110,7 +110,7 @@
       if (rule.type === 'FOOD_COLOR_COUNT') {
         baseAp = player.food.filter(function (card) {
           var def = global.getCardDefinition(card.cardId);
-          var color = global.getEffectiveColor ? global.getEffectiveColor(card) : def && def.color;
+          var color = global.getEffectiveColor ? global.getEffectiveColor(card,state) : def && def.color;
           return !card.faceDown && def && color === rule.color;
         }).length * rule.multiplier;
       } else if (rule.type === 'FILTERED_DISCARD_COUNT') {
