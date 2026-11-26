@@ -4,6 +4,8 @@
     ? require('./full-catalog-data.js') : root.MushijingiFullCatalogData;
   var emperor = {type: 'FOOD_TRAIT_AURA', traitName: '王様', costDelta: -1};
   var traits = {
+    set5_008: {type:'DEPLOY_INSTEAD_OF_OPPONENT_DISCARD'},
+    set5_034: {type:'RETALIATE_HAND_DISCARD'},
     set5_042: {type:'SUMMON_FAMILY_FROM_DESTRUCTION_DRAW',suffixes:['バッタ科','イナゴ科']},
     set6_027: {type:'SUMMON_FAMILY_FROM_DESTRUCTION_DRAW',families:['セミ科']},
     set8_026: {type:'SUMMON_FAMILY_FROM_DESTRUCTION_DRAW',families:['セミ科']},
@@ -21,11 +23,12 @@
   Object.keys(traits).forEach(function (id) {
     var record = catalog.find(function (row) { return row.id === id; });
     var def = new root.CardDefinition(JSON.parse(JSON.stringify(record)));
-    if (def.type !== 'INSECT' || def.skills.length !== 1 || def.skills[0].effectText ||
+    if (def.type !== 'INSECT' || def.skills.length !== 1 || (def.skills[0].effectText && id !== 'set5_008') ||
         def.passiveAbilities.length !== 1 || def.cardEffects.length || def.enhancementEffects.length) {
       throw new Error('UNMAPPED_ZONE_TRAIT ' + id);
     }
     Object.assign(def.skills[0], {id: id + '_skill_1', timing: 'ATTACK', effects: [], additionalCost: []});
+    if (id === 'set5_008') def.skills[0].effects = [{type:'DAMAGE_DOES_NOT_HEAL'}];
     def.passiveAbilities[0].effects = [Object.assign({}, traits[id])];
     if (id === 'set6_010') {
       def.passiveAbilities[0].timing = 'ON_DESTROYED';

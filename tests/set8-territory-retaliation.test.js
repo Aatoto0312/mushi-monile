@@ -205,4 +205,23 @@ for(const mode of ['hand','food','territory','five','suppressed','effect draw'])
   else resolveCardSelection(s,'P2',[selected.instanceId],true);
   r.assertEqual(findAnywhere(s,selected.instanceId).zone,'DISCARD');r.assert(!s.pendingEffect);
 });
+for (const mode of ['accept','decline','own']) r.test('hand replacement on effect discard: '+mode,()=>{
+  let s=h.newGame({rng:h.firstPlayerRng}); h.toMainPhase(s);
+  const owner=mode==='own'?'P1':'P2';
+  for(const pid of s.playerOrder)s.player(pid).hand=[];
+  const put=(pid,id)=>h.addToHandRaw(s,pid,getCardDefinition(id));
+  const larva=put(owner,'set5_008');
+  for(let i=0;i<4;i++)put(owner,'namitentou');
+  const spell=put('P1','set3_056');s.player('P1').availableCost=8;
+  useSpell(s,'P1',spell.instanceId);
+  resolveCardSelection(s,owner,[larva.instanceId],true);
+  if(mode!=='own'){
+    s=Object.assign(new GameState(),JSON.parse(JSON.stringify(s)));
+    if(mode==='accept'){
+      const cpu=new CpuAgent(owner,{rng:()=>0});r.assert(cpu.executeAction(s,cpu.getPendingAction(s)));
+    } else resolveChoiceSelection(s,owner,'DISCARD');
+  }
+  r.assertEqual(findAnywhere(s,larva.instanceId).zone,mode==='accept'?'FIELD':'DISCARD');
+  r.assert(!s.pendingEffect);
+});
 module.exports=r;if(require.main===module)r.runAll().then(x=>{if(x.failed)process.exitCode=1;});

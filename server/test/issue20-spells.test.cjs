@@ -14,6 +14,12 @@ runtime.createRuntime=function() {
     for(const card of p.food.slice()) {
       r.context.moveCard(state,card.instanceId,'FOOD','DISCARD',{playerId:'P1',faceDown:false});
     }
+    if (['set5_008','set5_034'].includes(scenario)) {
+      const other = state.player('P2');
+      const make = (pid,cardId) => new r.context.CardInstance({cardId, zone:'HAND',ownerId:pid,controllerId:pid,instanceId:state.nextInstanceId()});
+      p.hand=[make('P1','set3_056'),make('P1','set5_034'),make('P1','namitentou')];
+      other.hand=[scenario,'kabutomushi','namitentou','tonosamabatta','namitentou'].map(id=>make('P2',id));
+    }
     if (scenario==='set5_058' || scenario==='set5_059') {
       const spell=p.hand[0];
       r.context.moveCard(state,spell.instanceId,'HAND','TERRITORY',{playerId:'P1'});
@@ -86,7 +92,7 @@ runtime.createRuntime=function() {
 };
 const {createRoomService}=require('../lib/rooms.cjs');
 
-for(const id of ['set8_062','set8_063','set5_057','set5_058','set5_059','set8_057','set8_058','set5_061','set7_059','set5_042','set6_027','set8_026','set6_046','set8_027','set5_051','set6_057','set6_005','set8_008','set7_045','set7_048','set6_010','set8_032']) test(id+' room cast and turn-end projection',t=>{
+for(const id of ['set5_008','set5_034','set8_062','set8_063','set5_057','set5_058','set5_059','set8_057','set8_058','set5_061','set7_059','set5_042','set6_027','set8_026','set6_046','set8_027','set5_051','set6_057','set6_005','set8_008','set7_045','set7_048','set6_010','set8_032']) test(id+' room cast and turn-end projection',t=>{
   scenario=id;
   const service=createRoomService({rng:()=>0});
   t.after(()=>service.close());
@@ -116,6 +122,34 @@ for(const id of ['set8_062','set8_063','set5_057','set5_058','set5_059','set8_05
     service.receive(a.session,message);
     assert.equal(a.view().room.version,previous);
     assert(a.last('ACK').duplicate);
+  }
+  if (['set5_008','set5_034'].includes(id)) {
+    const cast=a.view().battle.actions.find(x=>x.kind==='SPELL');
+    assert(cast);act(cast.id);
+    const decide=(seat,cardId)=>{
+      const d=seat.view().battle.decision;
+      const opt=d.options.find(o=>o.cardId===cardId);
+      assert(opt,cardId);seat.send('ACTION',{version:seat.view().room.version,actionId:d.actionId,selectedRefs:[opt.ref]});
+    };
+    assert.equal(w.view().battle.actions.length,0);
+    assert.equal(a.view().battle.decision,null);
+    decide(b,id);
+    if (id==='set5_008') {
+      assert.equal(a.view().battle.actions.length,0);
+      assert(!JSON.stringify(w.view().battle).includes('襲来'));
+      const token=b.last('SESSION').token;service.disconnect(b.session);b=client();b.send('RESUME',{code:auth.roomCode,token});
+      const deploy=b.view().battle.actions.find(x=>x.kind==='CHOICE' && x.label.includes('場に出す'));
+      const msg=b.send('ACTION',{version:b.view().room.version,actionId:deploy.id,selectedRefs:[]});
+      service.receive(b.session,msg);
+      assert(b.last('ACK').duplicate);
+      assert.equal(b.view().battle.players.P2.field.filter(c=>c.cardId===id).length,1);
+    } else {
+      decide(a,'set5_034');
+      decide(b,'tonosamabatta');
+      assert.equal(b.view().battle.decision,null);
+      for (const pid of ['P1','P2']) assert(w.view().battle.players[pid].discard.some(c=>c.cardId===id));
+    }
+    return;
   }
   if (id==='set8_032') {
     assert.equal(w.view().battle.decision,null);assert.equal(a.view().battle.actions.length,0);

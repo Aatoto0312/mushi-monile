@@ -341,6 +341,22 @@
       return;
     }
     if(continuation.type==='FREE_CARD_USE'){beginFreeCardUse(state,continuation);return;}
+    if (continuation.type === 'DISCARD_HAND_BY_EFFECT') {
+      resolveEffectHandDiscard(state, continuation);
+      return;
+    }
+    if (continuation.type === 'RETALIATE_HAND_DISCARD') {
+      var loser = state.opponentOf(continuation.playerId), hand = state.player(loser).hand;
+      if (hand.length) createCardSelection(state, {playerId: loser, options: hand.map(function (c) { return c.instanceId; }),
+        exactSelections: 1, candidateZones: [ZONES.HAND], selectionPurpose: 'OPPONENT_HAND_DISCARD',
+        continuation: {type: 'DISCARD_SELECTED_HAND', targetPlayerId: loser, effectPlayerId: continuation.playerId}});
+      return;
+    }
+    if (continuation.type === 'ENTER_AFTER_HAND_REPLACEMENT') {
+      var entrant = findAnywhere(state, continuation.instanceId);
+      if (entrant && entrant.zone === ZONES.FIELD) resolveFieldEntryEffects(state, continuation.instanceId);
+      return;
+    }
     if (continuation.type === 'SEQUENCE') {
       continuation.steps.forEach(function(step) { resumeAfterSelection(state, step); });
       return;
@@ -552,8 +568,8 @@
     }
     if(continuation.type==='DISCARD_HAND_DOWN_SEQUENCE'){
       var discardPlayers=(continuation.playerIds||[]).slice();if(!discardPlayers.length)return;var discardId=discardPlayers.shift(),discardPlayer=state.player(discardId),needed=Math.max(0,discardPlayer.hand.length-continuation.limit);
-      if(needed){createCardSelection(state,{playerId:discardId,options:discardPlayer.hand.map(function(c){return c.instanceId;}),exactSelections:needed,candidateZones:[ZONES.HAND],selectionPurpose:'DISCARD_HAND_DOWN_TO',continuation:{type:'DISCARD_SELECTED_HAND',targetPlayerId:discardId}});state.pendingEffect.afterResolution={type:'DISCARD_HAND_DOWN_SEQUENCE',playerIds:discardPlayers,limit:continuation.limit};}
-      else{resumeAfterSelection(state,{type:'DISCARD_HAND_DOWN_SEQUENCE',playerIds:discardPlayers,limit:continuation.limit});}return;
+      if(needed){createCardSelection(state,{playerId:discardId,options:discardPlayer.hand.map(function(c){return c.instanceId;}),exactSelections:needed,candidateZones:[ZONES.HAND],selectionPurpose:'DISCARD_HAND_DOWN_TO',continuation:{type:'DISCARD_SELECTED_HAND',targetPlayerId:discardId,effectPlayerId:continuation.effectPlayerId}});state.pendingEffect.afterResolution={type:'DISCARD_HAND_DOWN_SEQUENCE',playerIds:discardPlayers,limit:continuation.limit,effectPlayerId:continuation.effectPlayerId};}
+      else{resumeAfterSelection(state,{type:'DISCARD_HAND_DOWN_SEQUENCE',playerIds:discardPlayers,limit:continuation.limit,effectPlayerId:continuation.effectPlayerId});}return;
     }
     if (continuation.type === 'SERIAL_ZONE_MOVES') {
       var remainingMoves = (continuation.moves || []).slice();
@@ -807,7 +823,7 @@
           var options = zones.flatMap(function (zone) { return getPlayerZoneArray(state, victim, zone); });
           if (options.length) createCardSelection(state, {playerId: victim, options: options.map(function (c) { return c.instanceId; }),
             exactSelections: 1, candidateZones: zones, selectionPurpose: 'DISCARD_FROM_OWN_ZONES',
-            continuation: {type: 'DISCARD_FROM_OWN_ZONES', playerId: victim, zones: zones}});
+            continuation: {type: 'DISCARD_FROM_OWN_ZONES', playerId: victim, zones: zones, effectPlayerId:source.playerId}});
         }
       }
       var attackSkill = getEffectiveAttackSkills(state,source.instance).filter(function(skill) { return skill.id === attackContext.skillId; })[0];
@@ -826,7 +842,7 @@
         }
         if (effect.type === 'DISCARD_OPPONENT_HAND_ON_TERRITORY') {
           var discardPlayer=state.player(continuation.territoryPlayerId);
-          if(discardPlayer.hand.length>=(effect.minimumHand||1)){createCardSelection(state,{playerId:continuation.territoryPlayerId,options:discardPlayer.hand.map(function(c){return c.instanceId;}),exactSelections:effect.count||1,candidateZones:[ZONES.HAND],selectionPurpose:'OPPONENT_HAND_DISCARD',continuation:{type:'DISCARD_SELECTED_HAND',targetPlayerId:continuation.territoryPlayerId}});}
+          if(discardPlayer.hand.length>=(effect.minimumHand||1)){createCardSelection(state,{playerId:continuation.territoryPlayerId,options:discardPlayer.hand.map(function(c){return c.instanceId;}),exactSelections:effect.count||1,candidateZones:[ZONES.HAND],selectionPurpose:'OPPONENT_HAND_DISCARD',continuation:{type:'DISCARD_SELECTED_HAND',targetPlayerId:continuation.territoryPlayerId,effectPlayerId:source.playerId}});}
         }
       });
       var bottomEffect=attackSkill&&(attackSkill.effects||[]).find(function(effect){return effect.type==='BOTTOM_DISCARD_ON_TERRITORY';});
@@ -1486,6 +1502,39 @@
     return suppressTerritoryFollowup(work.afterResolution,sourceInstanceId,fieldEntrySerial);
   }
 
+  // Resolve every replacement before moving the selected hand cards. Retaliation
+  // is queued after the whole discard, so it cannot pick a card already committed.
+  function resolveEffectHandDiscard(state, work) {
+    var owner = work.targetPlayerId, enemyEffect = work.effectPlayerId === state.opponentOf(owner);
+    var cards = work.ids.map(function (id) { return findInZone(state, owner, ZONES.HAND, id); }).filter(Boolean);
+    var choices = work.replacements || {};
+    function printedTrait(card, type) {
+      return (getCardDefinition(card.cardId).passiveAbilities || []).some(function (ability) {
+        return (ability.effects || []).some(function (e) { return e.type === type; });
+      });
+    }
+    var next = enemyEffect && cards.find(function (card) {
+      return choices[card.instanceId] == null && printedTrait(card, 'DEPLOY_INSTEAD_OF_OPPONENT_DISCARD');
+    });
+    if (next) {
+      state.pendingEffect = {type:'CHOICE_SELECTION', playerId:owner, controller:owner,
+        selectionPurpose:'HAND_DISCARD_REPLACEMENT', prompt:'襲来でこの虫を場に出しますか？',
+        options:[{value:'DEPLOY',label:'場に出す'},{value:'DISCARD',label:'捨て札に置く'}],
+        continuation:{type:'CHOOSE_HAND_DISCARD_REPLACEMENT', instanceId:next.instanceId, work:work}};
+      return;
+    }
+    var followups = [];
+    cards.forEach(function (card) {
+      var deploy = choices[card.instanceId] === 'DEPLOY';
+      moveCard(state, card.instanceId, ZONES.HAND, deploy ? ZONES.FIELD : ZONES.DISCARD,
+        {playerId:owner, faceDown:false, deferEntryEffects:true});
+      if (deploy) followups.push({type:'ENTER_AFTER_HAND_REPLACEMENT',instanceId:card.instanceId});
+      else if (enemyEffect && printedTrait(card, 'RETALIATE_HAND_DISCARD'))
+        followups.push({type:'RETALIATE_HAND_DISCARD',playerId:owner});
+    });
+    followups.forEach(function (step) { resumeAfterSelection(state, step); });
+  }
+
   function resolveChoiceSelection(state, playerId, value) {
     var pending = state.pendingEffect;
     if (!pending || pending.type !== 'CHOICE_SELECTION' || pending.playerId !== playerId) {
@@ -1494,6 +1543,15 @@
     if (!pending.options.some(function(option) { return option.value === value; })) { throw new Error('選択肢が不正です'); }
     var continuation = pending.continuation;
     if (!continuation) { throw new Error('未対応の選択継続です'); }
+    if (continuation.type === 'CHOOSE_HAND_DISCARD_REPLACEMENT') {
+      var work = continuation.work;
+      work.replacements = work.replacements || {};
+      work.replacements[continuation.instanceId] = value;
+      state.pendingEffect = null;
+      resumeAfterSelection(state, work);
+      resumeAfterSelection(state, pending.afterResolution);
+      return;
+    }
     if(continuation.type==='REVEALED_CARD_DESTINATION'){
       var revealed=findInZone(state,playerId,ZONES.HAND,continuation.sourceInstanceId);
       if(!revealed)throw new Error('公開したカードが手札にありません');
@@ -1862,6 +1920,7 @@
       var chosen = findAnywhere(state, ids[0]);
       if (!chosen || chosen.playerId !== c.playerId || !c.zones.includes(chosen.zone)) throw new Error('選んだカードの場所が変わりました');
       if (chosen.zone === ZONES.TERRITORY) moveTerritoryWithStatAdjustment(state, c.playerId, chosen.instance, ZONES.DISCARD);
+      else if (chosen.zone === ZONES.HAND) resumeAfterSelection(state, {type:'DISCARD_HAND_BY_EFFECT',ids:ids,targetPlayerId:c.playerId,effectPlayerId:c.effectPlayerId});
       else moveCard(state, ids[0], chosen.zone, ZONES.DISCARD, {playerId: c.playerId});
       return ids;
     }
@@ -1928,7 +1987,7 @@
     }
     if (c.type === 'DISCARD_SELECTED_HAND') {
       ids.forEach(function(id){if(!findInZone(state,c.targetPlayerId,ZONES.HAND,id))throw new Error('手札のカードを選んでください');});
-      ids.forEach(function(id){moveCard(state,id,ZONES.HAND,ZONES.DISCARD,{playerId:c.targetPlayerId});});
+      resumeAfterSelection(state, {type:'DISCARD_HAND_BY_EFFECT', ids:ids, targetPlayerId:c.targetPlayerId, effectPlayerId:c.effectPlayerId});
       return ids;
     }
     if(c.type==='ATTACK_WITH_ADDITIONAL_COST'){
@@ -2679,7 +2738,7 @@
         resumeAfterSelection(state,{type:'SERIAL_ZONE_MOVES',moves:serial});
       }
       if(effect.type==='EACH_PLAYER_DISCARD_DOWN_TO'){
-        resumeAfterSelection(state,{type:'DISCARD_HAND_DOWN_SEQUENCE',playerIds:state.playerOrder.filter(function(pid){return state.player(pid).hand.length>=effect.threshold;}),limit:effect.limit});
+        resumeAfterSelection(state,{type:'DISCARD_HAND_DOWN_SEQUENCE',playerIds:state.playerOrder.filter(function(pid){return state.player(pid).hand.length>=effect.threshold;}),limit:effect.limit,effectPlayerId:playerId});
       }
       if(effect.type==='DRAW_OWN_TERRITORY'){
         if(state.player(playerId).territory.length){triggerTerritoryDrawSelection(state,playerId,{suppressTerritoryTrigger:!!effect.suppressTerritoryTrigger});}
@@ -4833,7 +4892,7 @@
     }
     if(effect.type==='OPPONENT_DISCARD_HAND'){
       var controllerId=sourceCard.controllerId||sourceCard.ownerId,discardPlayerId=state.opponentOf(controllerId),discardHand=state.player(discardPlayerId).hand;
-      if(discardHand.length){createCardSelection(state,{playerId:discardPlayerId,options:discardHand.map(function(c){return c.instanceId;}),exactSelections:Math.min(effect.count||1,discardHand.length),candidateZones:[ZONES.HAND],selectionPurpose:'OPPONENT_HAND_DISCARD',continuation:{type:'DISCARD_SELECTED_HAND',targetPlayerId:discardPlayerId}});}
+      if(discardHand.length){createCardSelection(state,{playerId:discardPlayerId,options:discardHand.map(function(c){return c.instanceId;}),exactSelections:Math.min(effect.count||1,discardHand.length),candidateZones:[ZONES.HAND],selectionPurpose:'OPPONENT_HAND_DISCARD',continuation:{type:'DISCARD_SELECTED_HAND',targetPlayerId:discardPlayerId,effectPlayerId:controllerId}});}
     }
     if (effect.type === 'DISCARD_INSECT_TO_RETURN_DESTROYED_SELF') {
       resumeAfterSelection(state, {type: 'FIELD_ENTRY_EFFECT', playerId: sourceCard.controllerId || sourceCard.ownerId,
