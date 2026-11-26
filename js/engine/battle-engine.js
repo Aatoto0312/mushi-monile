@@ -507,6 +507,16 @@
         if(flags.destroyAtEndTurn===continuation.turnNumber||flags.destroyAtEndTurnUnlessAttached===continuation.turnNumber&&!(delayed.instance.attachments||[]).length)destroyInsect(state,continuation.instanceId,'EFFECT',null,null,{skipTerritoryDraw:true});
       }return;
     }
+    if (continuation.type === 'END_TURN_ATTACHED_HOST_DESTRUCTION') {
+      var equipment = findAttachment(state, continuation.instanceId);
+      if (equipment && equipment.host.instanceId === continuation.hostId &&
+          equipment.instance.runtimeFlags.destroyHostAtEndTurn === continuation.turnNumber) {
+        delete equipment.instance.runtimeFlags.destroyHostAtEndTurn;
+        if (!equipment.host.faceDown && !equipment.instance.faceDown)
+          destroyInsect(state, equipment.host.instanceId, 'EFFECT', equipment.instance.instanceId, null, {skipTerritoryDraw:true});
+      }
+      return;
+    }
     if(continuation.type==='END_TURN_ATTACHMENT_DESTRUCTION'){
       var delayedAttachment=findAttachment(state,continuation.instanceId);
       if(delayedAttachment&&delayedAttachment.instance.runtimeFlags.destroyAtEndTurn===continuation.turnNumber){delete delayedAttachment.instance.runtimeFlags.destroyAtEndTurn;destroyAttachedEnhancement(state,delayedAttachment);}return;
@@ -2456,10 +2466,15 @@
     });
   }
 
-  function isOwnArmoredInsectProtectedByFood(state,target,sourceType,sourceInstanceId){
+  function isInsectProtectedFromOpponentSpell(state,target,sourceType,sourceInstanceId){
     if(sourceType!=='SPELL'||!target||target.faceDown)return false;
     var targetHolder=findAnywhere(state,target.instanceId),sourceHolder=findAnywhere(state,sourceInstanceId);
     if(!targetHolder||targetHolder.zone!==ZONES.FIELD||!sourceHolder||targetHolder.playerId===sourceHolder.playerId)return false;
+    if ((target.attachments || []).some(function(attachment) {
+      return !attachment.faceDown && getCardDefinition(attachment.cardId).enhancementEffects.some(function(effect) {
+        return effect.type === 'PROTECT_HOST_FROM_OPPONENT_SPELL_DAMAGE_AND_DESTRUCTION';
+      });
+    })) return true;
     var armored=(target.attachments||[]).some(function(att){var d=getCardDefinition(att.cardId);return !!(d&&d.name&&d.name.indexOf('甲冑')!==-1);});
     if(!armored)return false;
     return state.player(targetHolder.playerId).food.some(function(food){
@@ -3263,6 +3278,10 @@
 
   function resolveAttachmentEntryEffects(state,playerId,attachment,afterResolution,transfer){
     var definition=getCardDefinition(attachment.cardId);
+    if (definition.enhancementEffects.some(function(effect){return effect.type==='DESTROY_HOST_AT_NEXT_OPPONENT_END';})) {
+      attachment.runtimeFlags = attachment.runtimeFlags || {};
+      attachment.runtimeFlags.destroyHostAtEndTurn = state.turnNumber + (state.activePlayerId === playerId ? 1 : 2);
+    }
     var jobs=(definition.enhancementEffects||[]).filter(function(effect){return effect.timing==='ON_ATTACH'||(!transfer&&effect.timing==='ON_ENTER_FIELD');}).map(function(effect){return {playerId:playerId,label:definition.name,continuation:{type:'FIELD_ENTRY_EFFECT',playerId:playerId,sourceInstanceId:attachment.instanceId,optional:!!effect.optional,effect:effect}};});
     var holder=findAttachment(state,attachment.instanceId),host=holder&&holder.host;
     if(host&&!host.faceDown&&!areInsectKeywordSkillsSuppressed(state,host)){
@@ -4519,7 +4538,7 @@
         });
       })) damage = 0;
     }
-    if(isOpponentSpellPreventedByEntryWindow(state,target,sourceType,sourceInstanceId)||isOwnArmoredInsectProtectedByFood(state,target,sourceType,sourceInstanceId))damage=0;
+    if(isOpponentSpellPreventedByEntryWindow(state,target,sourceType,sourceInstanceId)||isInsectProtectedFromOpponentSpell(state,target,sourceType,sourceInstanceId))damage=0;
     damage = preventDamage(state, target, damage, sourceType, result && result.skill);
     if (sourceType === 'ATTACK' && result && result.skill && (result.skill.effects || []).some(function(effect) { return effect.type === 'DAMAGE_DOES_NOT_HEAL'; })) {
       target.runtimeFlags = target.runtimeFlags || {};
@@ -4563,7 +4582,7 @@
       return null;
     }
     var destroyedCard = holder.instance;
-    if(isOpponentSpellPreventedByEntryWindow(state,destroyedCard,sourceType,sourceInstanceId)||isOwnArmoredInsectProtectedByFood(state,destroyedCard,sourceType,sourceInstanceId))return destroyedCard;
+    if(isOpponentSpellPreventedByEntryWindow(state,destroyedCard,sourceType,sourceInstanceId)||isInsectProtectedFromOpponentSpell(state,destroyedCard,sourceType,sourceInstanceId))return destroyedCard;
     var defenderPlayerId = holder.playerId;
     var destroyedSnapshot = JSON.parse(JSON.stringify(destroyedCard));
     destroyedSnapshot.controllerId = defenderPlayerId;
@@ -5004,10 +5023,13 @@ function endTurn(state) {
       if(flags.discardFaceDownAtEndTurn===turn)returns.push({type:'END_TURN_FIELD_DISCARD',instanceId:card.instanceId,fieldEntrySerial:entrySerial,turnNumber:turn});
       if(flags.returnToOwnerHandAtEndTurn===turn)returns.push({type:'END_TURN_FIELD_RETURN',instanceId:card.instanceId,fieldEntrySerial:entrySerial,turnNumber:turn});
       if(flags.destroyAtEndTurn===turn||flags.destroyAtEndTurnUnlessAttached===turn)destructions.push({type:'END_TURN_FIELD_DESTRUCTION',instanceId:card.instanceId,fieldEntrySerial:entrySerial,turnNumber:turn});
-      (card.attachments||[]).forEach(function(att){if(att.runtimeFlags&&att.runtimeFlags.destroyAtEndTurn===turn)attachments.push({type:'END_TURN_ATTACHMENT_DESTRUCTION',instanceId:att.instanceId,turnNumber:turn});});
+      (card.attachments||[]).forEach(function(att){
+        if (att.runtimeFlags && att.runtimeFlags.destroyHostAtEndTurn === turn)
+          destructions.push({type:'END_TURN_ATTACHED_HOST_DESTRUCTION',instanceId:att.instanceId,hostId:card.instanceId,turnNumber:turn});
+        if(att.runtimeFlags&&att.runtimeFlags.destroyAtEndTurn===turn)attachments.push({type:'END_TURN_ATTACHMENT_DESTRUCTION',instanceId:att.instanceId,turnNumber:turn});});
     });state.player(pid).territory.forEach(function(card){if(card.runtimeFlags&&card.runtimeFlags.discardTerritoryAtEndTurn===turn)territories.push({type:'END_TURN_TERRITORY_DISCARD',instanceId:card.instanceId,turnNumber:turn});});});
     var endJobs=returns.concat(destructions,attachments,territories).map(function(work){var holder=findAttachment(state,work.instanceId)||findAnywhere(state,work.instanceId);return {playerId:holder&&holder.playerId||ap,label:getCardDefinition(holder.instance.cardId).name,continuation:work};});
-    resumeAfterSelection(state,{type:'SEQUENCE',steps:attachments.some(function(work){var holder=findAttachment(state,work.instanceId);return holder&&destructions.some(function(d){return d.instanceId===holder.host.instanceId;});})?[{type:'ORDER_TRIGGER_CONTINUATIONS',steps:endJobs},{type:'FINISH_END_TURN',playerId:ap,turnNumber:turn}]:returns.concat(destructions,attachments,territories,[{type:'FINISH_END_TURN',playerId:ap,turnNumber:turn}])});
+    resumeAfterSelection(state,{type:'SEQUENCE',steps:destructions.some(function(work){return work.type==='END_TURN_ATTACHED_HOST_DESTRUCTION';})||attachments.some(function(work){var holder=findAttachment(state,work.instanceId);return holder&&destructions.some(function(d){return d.instanceId===holder.host.instanceId;});})?[{type:'ORDER_TRIGGER_CONTINUATIONS',steps:endJobs},{type:'FINISH_END_TURN',playerId:ap,turnNumber:turn}]:returns.concat(destructions,attachments,territories,[{type:'FINISH_END_TURN',playerId:ap,turnNumber:turn}])});
     return state;
   }
 
