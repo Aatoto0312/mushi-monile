@@ -251,6 +251,7 @@
     });
     if (replacement) {
       moveTerritoryWithStatAdjustment(state, playerId, replacement, ZONES.DISCARD);
+      resumeAfterSelection(state, territoryContext && territoryContext.afterReplacedDraw);
       return null;
     }
     if (player.territory.length === 0) {
@@ -322,6 +323,10 @@
     if (state.pendingEffect) {
       var previous = state.pendingEffect.afterResolution;
       state.pendingEffect.afterResolution = previous ? { type: 'SEQUENCE', steps: [previous, continuation] } : continuation;
+      return;
+    }
+    if (continuation.type === 'PAY_TERRITORY_DESTRUCTION_COST') {
+      continueTerritoryDestructionCost(state, continuation);
       return;
     }
     if(continuation.type==='REVALIDATE_SPEAR_HOSTS'){revalidateSpearHosts(state);return;}
@@ -1562,7 +1567,18 @@
       resumeAfterSelection(state, pending.afterResolution);
       return;
     }
-    if(continuation.type==='REVEALED_CARD_DESTINATION'){
+    if (continuation.type === 'CHOOSE_TERRITORY_DESTRUCTION_REPLACEMENT') {
+      state.pendingEffect = null;
+      if (value === 'DRAW') {
+        continueTerritoryDestructionCost(state, Object.assign({}, continuation, {
+          type: 'PAY_TERRITORY_DESTRUCTION_COST', remaining: 2, paid: 0
+        }));
+      } else {
+        completeTerritoryDestructionReplacement(state, continuation, false);
+      }
+      resumeAfterSelection(state, pending.afterResolution);
+      return;
+    } else if(continuation.type==='REVEALED_CARD_DESTINATION'){
       var revealed=findInZone(state,playerId,ZONES.HAND,continuation.sourceInstanceId);
       if(!revealed)throw new Error('公開したカードが手札にありません');
       if(value==='USE'&&!getFreeCardUseOptions(state,playerId,revealed.instanceId).legal)throw new Error('使用できる対象がありません');
@@ -1665,6 +1681,7 @@
     } else if(continuation.type==='MOONLIGHT_DRAW'){
       state.pendingEffect=null;
       if(value==='DRAW')triggerTerritoryDrawSelection(state,playerId,Object.assign({},continuation.context,{drawAccepted:true}));
+      else resumeAfterSelection(state,continuation.context.afterSkippedDraw);
       resumeAfterSelection(state,pending.afterResolution);return;
     } else if(continuation.type==='DRAWN_TERRITORY_EFFECT'){
       state.pendingEffect=null;
@@ -4573,6 +4590,44 @@
     return target;
   }
 
+  function isTerritoryDrawBlockedByAttachment(state, playerId) {
+    return state.player(playerId).field.some(function (host) {
+      return (host.attachments || []).some(function (attachment) {
+        var def = getCardDefinition(attachment.cardId);
+        return (def && def.enhancementEffects || []).some(function (effect) {
+          return effect.type === 'SUPPRESS_TERRITORY_DRAW_WHILE_ATTACHED';
+        });
+      });
+    });
+  }
+
+  function continueTerritoryDestructionCost(state, cost) {
+    if (!cost.remaining || !state.player(cost.playerId).territory.length ||
+        isTerritoryDrawBlockedByAttachment(state, cost.playerId)) {
+      completeTerritoryDestructionReplacement(state, cost, cost.paid === 2);
+      return;
+    }
+    var skipped = Object.assign({}, cost, {remaining: cost.remaining - 1});
+    var paid = Object.assign({}, skipped, {paid: cost.paid + 1});
+    drawTerritoryCard(state, cost.playerId, {
+      afterActualDraw: paid, afterReplacedDraw: paid, afterSkippedDraw: skipped
+    });
+  }
+
+  function completeTerritoryDestructionReplacement(state, cost, paid) {
+    if (!isCommittedSpellTargetCurrent(state, cost.target)) return;
+    var target = findInZone(state, cost.playerId, ZONES.FIELD, cost.target.instanceId);
+    if (paid) {
+      target.currentHp = calculateMaxHp(target, state) - (target.runtimeFlags.unhealableDamage || 0);
+      emitBattleEvent(state, 'DESTROY_REPLACED', {
+        targetInstanceId: target.instanceId, replacementInstanceId: target.instanceId, damageType: 'ATTACK'
+      });
+      if (target.currentHp > 0) return;
+    }
+    destroyInsect(state, target.instanceId, 'ATTACK', cost.sourceInstanceId, cost.hit,
+      Object.assign({}, cost.options, {skipTerritoryReplacement: !paid}));
+  }
+
   // 破壊。sourceType が ATTACK の場合のみ、破壊された側が縄張りから1枚引く。
   // sourceType: 'ATTACK' | 'SPELL' | 'ABILITY' | 'SACRIFICE' | 'EFFECT'
   function destroyInsect(state, targetInstanceId, sourceType, sourceInstanceId, result, opts) {
@@ -4591,6 +4646,27 @@
     // 破壊前に attachments を snapshot (死亡誘発で使用)
     var attachmentsSnapshot = (destroyedCard.attachments || []).slice();
 
+    if (sourceType === 'ATTACK' && !opts.skipTerritoryReplacement &&
+        hasPassiveEffect(state, destroyedCard, 'DRAW_TWO_TERRITORY_TO_REPLACE_ATTACK_DESTRUCTION') &&
+        state.player(defenderPlayerId).territory.length >= 2 && !isTerritoryDrawBlockedByAttachment(state, defenderPlayerId)) {
+      var armor = attachmentsSnapshot.find(function (attachment) {
+        return (getCardDefinition(attachment.cardId).enhancementEffects || []).some(function (effect) {
+          return effect.type === 'DESTRUCTION_REPLACEMENT';
+        });
+      });
+      state.pendingEffect = {
+        type: 'CHOICE_SELECTION', playerId: defenderPlayerId, controller: defenderPlayerId,
+        selectionPurpose: 'ATTACK_DESTRUCTION_REPLACEMENT', prompt: '破壊のかわりに使う効果を選んでください',
+        options: [{value: 'DRAW', label: '縄張りを2枚引いて回復する'},
+          {value: 'DECLINE', label: armor ? getCardDefinition(armor.cardId).name + 'を使う' : '破壊する'}],
+        continuation: {type: 'CHOOSE_TERRITORY_DESTRUCTION_REPLACEMENT', playerId: defenderPlayerId,
+          target: snapshotCommittedSpellTarget(state, targetInstanceId), sourceInstanceId: sourceInstanceId,
+          hit: {skill: result && result.skill, sourceControllerId: destroyedSnapshot.destructionReceipt.actorControllerId},
+          options: {skipTerritoryDraw: !!opts.skipTerritoryDraw}}
+      };
+      return destroyedCard;
+    }
+
     // 破壊確定前の置換。最初の合法な置換だけを適用し、DESTROYイベントは発生させない。
     for (var ri = 0; ri < attachmentsSnapshot.length; ri++) {
       var replacementAttachment = attachmentsSnapshot[ri];
@@ -4605,7 +4681,7 @@
       emitBattleEvent(state,'DESTROY_REPLACED',{targetInstanceId:targetInstanceId,replacementInstanceId:replacementAttachment.instanceId,damageType:sourceType});
       if(result){result.defenderDestroyed=false;result.destructionReplaced=true;result.defenderCurrentHp=destroyedCard.currentHp;}
       if (destroyedCard.currentHp <= 0) {
-        return destroyInsect(state, targetInstanceId, sourceType, sourceInstanceId, result, opts);
+        return destroyInsect(state, targetInstanceId, sourceType, sourceInstanceId, result, Object.assign({}, opts, {skipTerritoryReplacement: false}));
       }
       return destroyedCard;
     }
@@ -4823,7 +4899,7 @@
 
     // 攻撃由来の破壊のみ、相手(破壊された側)が縄張りから1枚を手札へ加える
     if (sourceType === 'ATTACK' && !context.skipTerritoryDraw) {
-      var suppressed = state.player(defenderPlayerId).field.some(function(card){return (card.attachments||[]).some(function(att){var d=getCardDefinition(att.cardId);return d&&(d.enhancementEffects||[]).some(function(e){return e.type==='SUPPRESS_TERRITORY_DRAW_WHILE_ATTACHED';});});});
+      var suppressed = isTerritoryDrawBlockedByAttachment(state, defenderPlayerId);
       if (!suppressed) {
         var sourceHolder=findAnywhere(state,sourceInstanceId), suppressTrigger=false;
         if(sourceHolder&&sourceHolder.zone===ZONES.FIELD){suppressTrigger=(sourceHolder.instance.attachments||[]).some(function(att){var d=getCardDefinition(att.cardId);return d&&(d.enhancementEffects||[]).some(function(e){return e.type==='SUPPRESS_TERRITORY_TRIGGER_FOR_ATTACK';});});}

@@ -68,4 +68,14 @@
   });
   longhorn.implementationStatus = root.CardStatus.PLAYABLE;
   root.cardRegistry.register(longhorn);
+  (function registerAttackDestructionReplacement() {
+    var card = new root.CardDefinition(JSON.parse(JSON.stringify(catalog.find(function (row) {
+      return row.id === 'set6_031';
+    }))));
+    Object.assign(card.skills[0], {id: card.id + '_skill_1', timing: 'ATTACK', effects: [], additionalCost: []});
+    Object.assign(card.passiveAbilities[0], {timing: 'ON_WOULD_BE_DESTROYED', optional: true,
+      effects: [{type: 'DRAW_TWO_TERRITORY_TO_REPLACE_ATTACK_DESTRUCTION'}]});
+    card.implementationStatus = root.CardStatus.PLAYABLE;
+    root.cardRegistry.register(card);
+  }());
 }(globalThis));
