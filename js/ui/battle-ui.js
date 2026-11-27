@@ -1356,7 +1356,8 @@ BattleUI.prototype.renderPendingEffect = function (state) {
     }
     var continuous = instance.runtimeFlags && instance.runtimeFlags.continuousAttack;
     var hasContinuous = !!(continuous && continuous.usedCount < continuous.maxCount);
-    if (instance.attackedThisTurn && !hasContinuous) {
+    var equipmentRepeat = global.canRepeatEquippedAttack(this.state, instance);
+    if (instance.attackedThisTurn && !hasContinuous && !equipmentRepeat) {
       alert('この蟲は既に攻撃済みです');
       return;
     }
@@ -1366,7 +1367,7 @@ BattleUI.prototype.renderPendingEffect = function (state) {
 
     // 連撃中は同じ技だけを使用する。
     var attackSkills = (global.getEffectiveAttackSkills ? global.getEffectiveAttackSkills(this.state, instance) : def.skills || []).filter(function (s) {
-      return s.timing === 'ATTACK' && (!hasContinuous || s.id === continuous.skillId) &&
+      return s.timing === 'ATTACK' && (!hasContinuous || equipmentRepeat || s.id === continuous.skillId) &&
         (!global.canPaySkillAdditionalCosts || global.canPaySkillAdditionalCosts(self.state, instance.instanceId, s));
     });
     if (attackSkills.length === 0) {

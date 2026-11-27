@@ -346,6 +346,13 @@
       }
       return;
     }
+    if(continuation.type==='GRANT_EQUIPMENT_ATTACK'){
+      var grant=continuation.grant, host=findAnywhere(state,grant.host);
+      if(host && host.zone===ZONES.FIELD && host.playerId===state.activePlayerId && state.phase===Phases.MAIN_PHASE &&
+          grant.turn===state.turnNumber && !host.instance.faceDown && (host.instance.runtimeFlags.fieldEntrySerial||0)===grant.entry &&
+          repeatAttackSources(host.instance).some(function(id){return grant.sources.indexOf(id)!==-1;}))state.immediateEquipmentAttack=grant;
+      return;
+    }
     if(continuation.type==='REVALIDATE_SPEAR_HOSTS'){revalidateSpearHosts(state);return;}
     if(continuation.type==='REVEAL_UNTIL_INSECT'){
       var deck=state.player(continuation.playerId).deck,limit=deck.length;
@@ -1372,6 +1379,7 @@
     player.nextUseCostModifiers=(player.nextUseCostModifiers||[]).filter(function(modifier){return state.turnNumber<=modifier.endTurn&&!matchesNextUseCostModifier(state,playerId,def,modifier);});
     moveCard(state, handInstanceId, ZONES.HAND, ZONES.FIELD, { playerId: playerId, runtimeFlags:{fieldEntryCause:{kind:'SUMMON',method:summonOptions.alternative?'ALTERNATIVE_SUMMON':'NORMAL_SUMMON',paidCost:summonOptions.alternative?0:summonCost,playerId:playerId}} });
     held.currentHp = def.baseHp;
+    endEquipmentAttackWindow(state);
     emitBattleEvent(state,'SUMMON',{sourceInstanceId:held.instanceId,playerId:playerId});
     held.baseHp = def.baseHp;
     held.attackedThisTurn = false;
@@ -1518,6 +1526,7 @@
     var action = getFieldAbilityActions(state, playerId, sourceInstanceId).find(function(item) { return item.abilityIndex === abilityIndex; });
     if (!action) { throw new Error('現在使用できる場の特性ではありません'); }
     var source = findInZone(state, playerId, ZONES.FIELD, sourceInstanceId);
+    endEquipmentAttackWindow(state);
     return createCardSelection(state, {playerId:playerId,options:action.candidateIds,minSelections:0,maxSelections:1,
       candidateZones:[ZONES.HAND],selectionPurpose:'ACTIVATED_FIELD_DEPLOY',continuation:{type:'DEPLOY_FROM_FIELD_ABILITY',
         sourceInstanceId:sourceInstanceId,abilityIndex:abilityIndex,sourceFieldEntrySerial:source.runtimeFlags.fieldEntrySerial||0,turnNumber:state.turnNumber}});
@@ -3166,6 +3175,7 @@
       foodDelta: 0
     };
 
+    endEquipmentAttackWindow(state);
     emitBattleEvent(state,'SPELL_USED',{sourceInstanceId:held.instanceId,playerId:playerId});
     var spellUseTriggers=[];
     var scheduledCounters=getActiveUseCounters(state,playerId,CardTypes.SPELL);
@@ -3524,6 +3534,7 @@
     if(trackedRevival){
       var trackedIds=enhancementOptions.trackedIds||[];
       if(trackedIds.length!==2||trackedIds.indexOf(targetInstanceId)===-1||trackedIds.some(function(id){var card=findInZone(state,playerId,ZONES.DISCARD,id),cardDef=card&&getCardDefinition(card.cardId);return !cardDef||cardDef.type!==CardTypes.INSECT;}))throw new Error('捨て札の虫2つと装着先を選んでください');
+      endEquipmentAttackWindow(state);
       player.availableCost-=enhancementCost;
       if(counterPaidEnhancement(state,playerId,held,targetInstanceId))return held;
       moveCard(state,held.instanceId,ZONES.HAND,ZONES.RESOLVING,{playerId:playerId});
@@ -3583,6 +3594,7 @@
     }
 
     // ---- PAY_COST ----
+    endEquipmentAttackWindow(state);
     if(def.foodPaymentDiscount)(paymentIds||[]).forEach(function(id){setFoodFace(state,findInZone(state,playerId,ZONES.FOOD,id),true);});
     player.availableCost -= enhancementCost;
     if(player.nextEnhancementDiscount&&state.turnNumber<=player.nextEnhancementDiscount.endTurn){player.nextEnhancementDiscount=null;}
@@ -3665,6 +3677,36 @@
     return payment && payment.turn===state.turnNumber ? payment.amount : 0;
   }
 
+  function repeatAttackSources(attacker) {
+    return (attacker.attachments || []).filter(function(card){
+      return !card.faceDown && getCardDefinition(card.cardId).enhancementEffects.some(function(effect){
+        return effect.type === 'GRANT_IMMEDIATE_SECOND_ATTACK';
+      });
+    }).map(function(card){return card.instanceId;});
+  }
+
+  function canRepeatEquippedAttack(state, attacker) {
+    var grant=state.immediateEquipmentAttack;
+    return !!(grant && grant.turn===state.turnNumber && grant.host===attacker.instanceId && !attacker.faceDown &&
+      (attacker.runtimeFlags.fieldEntrySerial||0)===grant.entry &&
+      repeatAttackSources(attacker).some(function(id){return grant.sources.indexOf(id)!==-1;}));
+  }
+
+  function endEquipmentAttackWindow(state) {
+    var grant=state.immediateEquipmentAttack;
+    if (!grant) return;
+    var source=findAnywhere(state,grant.host);
+    if (source && source.zone===ZONES.FIELD) delete source.instance.runtimeFlags.continuousAttack;
+    delete state.immediateEquipmentAttack;
+  }
+
+  function beginEquipmentAttack(state, attacker) {
+    var repeated=canRepeatEquippedAttack(state,attacker) || !!(attacker.attackedThisTurn && attacker.runtimeFlags.continuousAttack);
+    var sources=repeatAttackSources(attacker);
+    endEquipmentAttackWindow(state);
+    return !repeated && sources.length ? {turn:state.turnNumber,host:attacker.instanceId,entry:attacker.runtimeFlags.fieldEntrySerial||0,sources:sources} : null;
+  }
+
   function getLegalAttackTargets(state, attackerInstanceId, skillId) {
     var holder = findAnywhere(state, attackerInstanceId);
     if (!holder) { return []; }
@@ -3712,7 +3754,7 @@
         isContinuousAttack = true;
       }
     }
-    if (!isContinuousAttack && attacker.attackedThisTurn) { return []; }
+    if (!isContinuousAttack && !canRepeatEquippedAttack(state,attacker) && attacker.attackedThisTurn) { return []; }
 
     var opponentId = state.opponentOf(holder.playerId);
     var opponent = state.player(opponentId);
@@ -3896,7 +3938,7 @@
         isContinuousAttack = true;
       }
     }
-    if (!isContinuousAttack && attacker.attackedThisTurn) {
+    if (!isContinuousAttack && !canRepeatEquippedAttack(state,attacker) && attacker.attackedThisTurn) {
       throw new Error('既に攻撃済みです');
     }
 
@@ -4008,6 +4050,7 @@
       if (!colorSource) { throw new Error('色を参照する虫が不正です'); }
       attacker.runtimeFlags = attacker.runtimeFlags || {};
       attacker.runtimeFlags.colorOverride = getEffectiveColor(colorSource);
+      revalidateSpearHosts(state);
       attacker.runtimeFlags.colorOverrideUntil = 'UNTIL_END_OF_TURN';
         global.requestSpearHostRevalidation(state);
     }
@@ -4030,6 +4073,8 @@
       payAdditionalCosts(state, attacker, skill.additionalCost, chosenSacrificeInstanceId, attackOptions.additionalCostFoodIds);
     }
 
+    var equipmentRepeat=canRepeatEquippedAttack(state,attacker);
+    var equipmentGrant=beginEquipmentAttack(state,attacker);
     state.player(ap).availableCost-=currentAttackPayment(state,ap);
 
     // AP modifier (一時的な攻撃力補正) を適用
@@ -4075,7 +4120,7 @@
         attacker.runtimeFlags.ignoreWeaknessTurn=state.turnNumber+1;
       }
     });
-    var committedAttack={type:'RESOLVE_COMMITTED_ATTACK',playerId:ap,opponentId:opponentId,attackerInstanceId:attacker.instanceId,attackerFieldEntrySerial:attackerFieldEntrySerial,targetInstanceId:targetInstanceId,targetType:targetType,targetFieldEntrySerial:attackedTargetFieldSerial,skill:skill,apVal:apVal,result:result,attackOptions:attackOptions};
+    var committedAttack={type:'RESOLVE_COMMITTED_ATTACK',equipmentGrant:equipmentGrant,equipmentRepeat:equipmentRepeat,playerId:ap,opponentId:opponentId,attackerInstanceId:attacker.instanceId,attackerFieldEntrySerial:attackerFieldEntrySerial,targetInstanceId:targetInstanceId,targetType:targetType,targetFieldEntrySerial:attackedTargetFieldSerial,skill:skill,apVal:apVal,result:result,attackOptions:attackOptions};
     var sourceFormEffect=(skill.effects||[]).find(function(effect){return effect.type==='DESTROY_SOURCE_DEPLOY_MATCHING_FORM'||effect.type==='DESTROY_SOURCE_BEFORE_DAMAGE';});
     if(sourceFormEffect){
       var sourceFollowup=sourceFormEffect.type==='DESTROY_SOURCE_DEPLOY_MATCHING_FORM'?{type:'DEPLOY_ATTACK_MATCHING_FORM',playerId:ap,adultName:String(def.name).normalize('NFKC').replace(String(sourceFormEffect.nameSuffix).normalize('NFKC'),''),attack:committedAttack}:{type:'GAIN_COST_AFTER_SOURCE_DESTRUCTION',playerId:ap,amount:sourceFormEffect.gainCost,attack:committedAttack};
@@ -4212,11 +4257,12 @@
         result.zerosTerritory = false;
         var directFoodEffect=(skill.effects||[]).filter(function(effect){return effect.type==='ON_DIRECT_ATTACK_MOVE_OPPONENT_FOOD_TO_HAND';})[0];
         var visibleFood = opp.food.filter(function(c) { return !c.faceDown; });
+        var skipDirectDraw=hasCardOrAttachmentEffect(state,attacker,'PREVENT_ATTACK_TERRITORY_DRAW');
         if(directFoodEffect&&visibleFood.length){
-          createCardSelection(state,{playerId:opponentId,options:visibleFood.map(function(c){return c.instanceId;}),exactSelections:1,candidateZones:[ZONES.FOOD],selectionPurpose:'DIRECT_ATTACK_FOOD_RETURN',continuation:{type:'DIRECT_ATTACK_FOOD',territoryPlayerId:opponentId,territoryContext:null}});
-        } else { drawTerritoryCard(state, opponentId, { attackSourceInstanceId: attacker.instanceId, skillId: skill.id, suppressTerritoryTrigger: (skill.effects || []).some(function(effect) { return effect.type === 'SUPPRESS_TERRITORY_TRIGGER_FOR_ATTACK'; }) }); }
-        result.wasTerritoryDraw = true;
-        log(state, state.turnNumber, opponentId + ' は縄張りを1枚選択する');
+          createCardSelection(state,{playerId:opponentId,options:visibleFood.map(function(c){return c.instanceId;}),exactSelections:1,candidateZones:[ZONES.FOOD],selectionPurpose:'DIRECT_ATTACK_FOOD_RETURN',continuation:{type:'DIRECT_ATTACK_FOOD',territoryPlayerId:skipDirectDraw?null:opponentId,territoryContext:null}});
+        } else if(!skipDirectDraw) { drawTerritoryCard(state, opponentId, { attackSourceInstanceId: attacker.instanceId, skillId: skill.id, suppressTerritoryTrigger: (skill.effects || []).some(function(effect) { return effect.type === 'SUPPRESS_TERRITORY_TRIGGER_FOR_ATTACK'; }) }); }
+        result.wasTerritoryDraw = !skipDirectDraw;
+        if(!skipDirectDraw)log(state, state.turnNumber, opponentId + ' は縄張りを1枚選択する');
       } else {
         // 相手縄張り0枚で直接攻撃成立 → 勝利
         result.zerosTerritory = true;
@@ -4270,7 +4316,7 @@
     // 連続攻撃(カマ連撃)の可否を判定
     if (skill.effects) {
       skill.effects.forEach(function (effect) {
-        if (effect.type === 'CONTINUOUS_ATTACK') {
+        if (effect.type === 'CONTINUOUS_ATTACK' && !c.equipmentRepeat) {
           // 既存のcontinuousAttackフラグがあれば更新、なければ新規作成
           var ca = attacker.runtimeFlags && attacker.runtimeFlags.continuousAttack;
           if (ca && ca.skillId === skill.id && ca.usedCount < ca.maxCount) {
@@ -4327,6 +4373,9 @@
     });
     var optionalDiscard=(skill.effects||[]).filter(function(effect){return effect.type==='OPTIONAL_BOTTOM_DECK_OPPONENT_DISCARD';})[0];
     if(optionalDiscard){resumeAfterSelection(state,{type:'OPTIONAL_BOTTOM_DECK_DISCARD',playerId:ap,targetPlayerId:opponentId,maxSelections:optionalDiscard.maxSelections||1,faceDown:optionalDiscard.faceDown!==false});}
+    revalidateSpearHosts(state);
+    if(c.equipmentGrant)result.continuousAttackAvailable=false;
+    if(c.equipmentGrant)resumeAfterSelection(state,{type:'GRANT_EQUIPMENT_ATTACK',grant:c.equipmentGrant});
     emitBattleEvent(state,'ATTACK_COMPLETED',{sourceInstanceId:attacker.instanceId,targetInstanceId:targetInstanceId,targetType:targetType,skillId:skill.id});
     log(state, state.turnNumber, ap + ' の ' + def.name + ' が攻撃した(' + (result.damageDealt || 0) + 'ダメージ)');
     return result;
@@ -4346,7 +4395,7 @@
     assertNoPendingEffect(state);
     if (state.phase !== Phases.MAIN_PHASE) { throw new Error('メインフェイズ以外では攻撃できません'); }
     var holder=findAnywhere(state,attackerInstanceId);
-    if(!holder||holder.zone!==ZONES.FIELD||holder.playerId!==state.activePlayerId||holder.instance.attackedThisTurn) { throw new Error('攻撃できる自分の虫を選んでください'); }
+    if(!holder||holder.zone!==ZONES.FIELD||holder.playerId!==state.activePlayerId||holder.instance.attackedThisTurn&&!canRepeatEquippedAttack(state,holder.instance)) { throw new Error('攻撃できる自分の虫を選んでください'); }
     var def=getCardDefinition(holder.instance.cardId);
     var skill=getEffectiveAttackSkills(state,holder.instance).filter(function(s){return s.id===skillId;})[0];
     var effect=skill&&(skill.effects||[]).filter(function(e){return e.type==='ATTACK_MULTIPLE_TARGETS';})[0];
@@ -4368,7 +4417,7 @@
     var skill=getEffectiveAttackSkills(state,attacker).filter(function(s){return s.id===skillId;})[0];
     var multi=skill&&(skill.effects||[]).filter(function(e){return e.type==='ATTACK_MULTIPLE_TARGETS';})[0];
     if(!multi||!Array.isArray(targetInstanceIds)||targetInstanceIds.length!==multi.exactSelections||new Set(targetInstanceIds).size!==targetInstanceIds.length) throw new Error('異なる攻撃対象を指定数選択してください');
-    if (attacker.attackedThisTurn) { throw new Error('既に攻撃済みです'); }
+    if (attacker.attackedThisTurn && !canRepeatEquippedAttack(state,attacker)) { throw new Error('既に攻撃済みです'); }
     var candidates=getLegalAttackTargets(state,attackerInstanceId,skillId);
     var legal=candidates.map(function(t){return t.instance.instanceId;});
     if(targetInstanceIds.some(function(id){return legal.indexOf(id)===-1;})) throw new Error('指定した攻撃対象は合法ではありません');
@@ -4376,8 +4425,9 @@
     if(multi.sameColor && !chosen.every(function(c){return getEffectiveColor(c)===getEffectiveColor(chosen[0]);}))
       throw new Error('同じ色の虫を選んでください');
     var sameName = multi.sameNameBonus && chosen.every(function(c){return getCardDefinition(c.cardId).name===getCardDefinition(chosen[0].cardId).name;});
+    var equipmentGrant=beginEquipmentAttack(state,attacker);
     attacker.attackedThisTurn=true;
-    return continueMultiTargetAttack(state, { type:'MULTI_ATTACK_REMAINING', playerId:holder.playerId,
+    return continueMultiTargetAttack(state, { type:'MULTI_ATTACK_REMAINING', playerId:holder.playerId,equipmentGrant:equipmentGrant,
       sourceEntry:attacker.runtimeFlags.fieldEntrySerial||0, bonusAp:sameName ? multi.sameNameBonus : 0,
       targetEntries:chosen.map(function(c){return c.runtimeFlags.fieldEntrySerial||0;}),
       attackerInstanceId:attackerInstanceId, skillId:skillId, targetInstanceIds:targetInstanceIds.slice(), nextIndex:0 });
@@ -4410,6 +4460,7 @@
         return results;
       }
     }
+    if(continuation.equipmentGrant)resumeAfterSelection(state,{type:'GRANT_EQUIPMENT_ATTACK',grant:continuation.equipmentGrant});
     emitBattleEvent(state,'ATTACK_COMPLETED',{sourceInstanceId:attacker.instanceId,skillId:skill.id,targetInstanceIds:targetInstanceIds.slice()});
     return results;
   }
@@ -4833,7 +4884,7 @@
     var bottomDeckTrigger=capturingSource&&capturingSource.zone===ZONES.FIELD&&(capturingSource.instance.attachments||[]).some(function(att){var d=getCardDefinition(att.cardId);return d&&(d.enhancementEffects||[]).some(function(effect){return effect.type==='BOTTOM_DECK_HOST_ATTACK_KILL';});});
     var destructionFollowup = { type: 'DESTROYED_CARD_FOLLOWUP', destroyedCard: destroyedSnapshot,
       defenderPlayerId: defenderPlayerId, sourceType: sourceType, sourceInstanceId: sourceInstanceId,
-      deferredAttachmentIds:deferAttachmentDestruction?attachmentsSnapshot.map(function(att){return att.instanceId;}):[], attachmentsSnapshot: attachmentsSnapshot, suppressHostKeywords: suppressHostKeywords, skipTerritoryDraw: !!opts.skipTerritoryDraw,
+      deferredAttachmentIds:deferAttachmentDestruction?attachmentsSnapshot.map(function(att){return att.instanceId;}):[], attachmentsSnapshot: attachmentsSnapshot, suppressHostKeywords: suppressHostKeywords, skipTerritoryDraw: !!opts.skipTerritoryDraw || !!(sourceType==='ATTACK' && attackKillSource && hasCardOrAttachmentEffect(state,attackKillSource.instance,'PREVENT_ATTACK_TERRITORY_DRAW')),
       skill: result && result.skill || null, captureEffect:capture||null, captureControllerId:attackKillSource&&attackKillSource.playerId||null,attackKillEffects:attackKillEffects,
       hasBottomDeckTrigger:!!bottomDeckTrigger,destructionWatchers:destructionWatchers };
     if (opts.deferredFollowups) opts.deferredFollowups.push(destructionFollowup);
@@ -5209,6 +5260,7 @@ function endTurn(state) {
     assertNoPendingEffect(state);assertActivePlayer(state,state.activePlayerId);
     if(state.phase!==Phases.MAIN_PHASE)throw new Error('メインフェイズ以外ではターンを終了できません');
     var ap=state.activePlayerId,turn=state.turnNumber,returns=[],destructions=[],attachments=[],territories=[];
+    endEquipmentAttackWindow(state);
     state.player(ap).availableCost=0;
     state.playerOrder.forEach(function(pid){state.player(pid).field.forEach(function(card){
       var flags=card.runtimeFlags||{},entrySerial=flags.fieldEntrySerial||0;
@@ -5288,7 +5340,7 @@ function endTurn(state) {
     var nextPlayerId = state.opponentOf(ap);
     state.turnNumber += 1;
     // ターン番号更新に伴い、期限切れ statModifier を全場面で掃除
-    var refreshSteps=[];
+    var refreshSteps=[{type:'REVALIDATE_SPEAR_HOSTS'}];
     allPlayers.forEach(function(pid){state.player(pid).field.forEach(function(card){refreshSteps.push({type:'END_TURN_REFRESH_STATS',instanceId:card.instanceId,fieldEntrySerial:card.runtimeFlags.fieldEntrySerial||0,previousTurn:state.turnNumber-1});});});
     refreshSteps.push({type:'REVALIDATE_SPEAR_HOSTS'});
     refreshSteps.push({type:'BEGIN_TURN_AFTER_END',playerId:nextPlayerId,previousPlayerId:ap,turnNumber:state.turnNumber});
@@ -5433,6 +5485,7 @@ function endTurn(state) {
   global.getPendingAttackCostStatus = getPendingAttackCostStatus;
   global.cancelPendingAttackCost = cancelPendingAttackCost;
   global.resolveSpellEffects = resolveSpellEffects;
+  global.canRepeatEquippedAttack = canRepeatEquippedAttack;
   global.getLegalAttackTargets = getLegalAttackTargets;
   global.getEffectiveAttackSkills = getEffectiveAttackSkills;
   global.areInsectKeywordSkillsSuppressed = areInsectKeywordSkillsSuppressed;

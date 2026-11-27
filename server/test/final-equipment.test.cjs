@@ -72,3 +72,52 @@ test('命燃の鬼火 is consumed once at the next opponent end, including after
     }
   }
 });
+
+test('草薙の紅剣 grants one immediate follow-up across duplicate swords; both attacks suppress territory draws',()=>{
+  const {r,c,s,put}=game(), host=put('namitentou'), victim=put('namitentou','FIELD','P2');
+  victim.currentHp=100;
+  put('namitentou','TERRITORY','P2').faceDown=true;
+  for(let i=0;i<2;i++) c.useEnhancement(s,'P1',put('set5_050','HAND').instanceId,host.instanceId);
+  let next=act(r,s,'P1','ATTACK');
+  assert.equal(next.player('P2').field.length,0);
+  assert.equal(next.player('P2').territory.length,1);
+  assert.equal(next.pendingEffect,null);
+  const agent=cpu(r,'P1'), repeat=agent.decideMainPhaseAction(next);
+  assert.equal(repeat.type,'ATTACK'); assert.ok(agent.executeAction(next,repeat));
+  assert.equal(next.player('P2').territory.length,1);
+  assert.equal(next.pendingEffect,null);
+  assert.ok(!prepareView(r,next,'P1').view.actions.some(a=>a.kind==='ATTACK'));
+});
+test('草薙の紅剣 checks effective color, does not refresh a spent attacker, and expires when another action is taken',()=>{
+  const {r,c,s,put}=game(), host=put('namitentou'), blue=put('kanabun'), sword=put('set5_050','HAND');
+  assert.notEqual(c.getEffectiveColor(blue),'RED');
+  assert.throws(()=>c.useEnhancement(s,'P1',sword.instanceId,blue.instanceId));
+  blue.runtimeFlags.colorOverride='RED';blue.runtimeFlags.colorOverrideUntil='UNTIL_END_OF_TURN';
+  c.useEnhancement(s,'P1',sword.instanceId,blue.instanceId);
+  host.attackedThisTurn=true;
+  c.useEnhancement(s,'P1',put('set5_050','HAND').instanceId,host.instanceId);
+  assert.equal(c.getLegalAttackTargets(s,host.instanceId).length,0);
+  put('namitentou','TERRITORY','P2');
+  c.performAttack(s,blue.instanceId,null,'LEADER',c.getEffectiveAttackSkills(s,blue)[0].id);
+  assert.ok(c.getLegalAttackTargets(s,blue.instanceId).length);
+  c.useEnhancement(s,'P1',put('set1_102','HAND').instanceId,host.instanceId);
+  assert.equal(c.getLegalAttackTargets(s,blue.instanceId).length,0);
+  c.endTurn(s);assert.ok(s.player('P1').discard.some(x=>x.instanceId===sword.instanceId));
+});
+
+test('草薙の紅剣 permits four target hits over exactly two multi-target attacks',()=>{
+  const {r,c,s,put}=game(), def=r.definitions.find(d=>d.name==='テナガカミキリ'), host=put(def.id);
+  host.runtimeFlags.colorOverride='RED';
+  c.useEnhancement(s,'P1',put('set5_050','HAND').instanceId,host.instanceId);
+  const targets=[put('kabutomushi','FIELD','P2'),put('kabutomushi','FIELD','P2')];
+  targets.forEach(t=>{t.baseHp=t.currentHp=3000;});
+  const skill=c.getEffectiveAttackSkills(s,host).find(x=>x.name==='テナガ攻撃');
+  let state=s;
+  for(let i=0;i<2;i++){
+    c.beginMultiTargetAttackSelection(state,host.instanceId,skill.id);
+    state=r.restore(state);
+    c.resolveCardSelection(state,'P1',targets.map(t=>t.instanceId),true);
+  }
+  assert.equal(state.battleEvents.filter(e=>e.type==='DAMAGE').length,4);
+  assert.throws(()=>c.beginMultiTargetAttackSelection(state,host.instanceId,skill.id));
+});
