@@ -92,7 +92,7 @@ runtime.createRuntime=function() {
 };
 const {createRoomService}=require('../lib/rooms.cjs');
 
-for(const id of ['set5_008','set5_034','set8_062','set8_063','set5_057','set5_058','set5_059','set8_057','set8_058','set5_061','set7_059','set5_042','set6_027','set8_026','set6_046','set8_027','set5_051','set6_057','set6_005','set8_008','set7_045','set7_048','set6_010','set8_032']) test(id+' room cast and turn-end projection',t=>{
+for(const id of ['set8_056','set5_008','set5_034','set8_062','set8_063','set5_057','set5_058','set5_059','set8_057','set8_058','set5_061','set7_059','set5_042','set6_027','set8_026','set6_046','set8_027','set5_051','set6_057','set6_005','set8_008','set7_045','set7_048','set6_010','set8_032']) test(id+' room cast and turn-end projection',t=>{
   scenario=id;
   const service=createRoomService({rng:()=>0});
   t.after(()=>service.close());
@@ -122,6 +122,14 @@ for(const id of ['set5_008','set5_034','set8_062','set8_063','set5_057','set5_05
     service.receive(a.session,message);
     assert.equal(a.view().room.version,previous);
     assert(a.last('ACK').duplicate);
+  }
+  if (id==='set8_056') {
+    act(a.view().battle.actions.find(x=>x.kind==='SPELL').id);
+    const d=b.view().battle.decision;
+    assert.equal(d.min,1);assert.equal(w.view().battle.decision,null);
+    b.send('ACTION',{version:b.view().room.version,actionId:d.actionId,selectedRefs:[d.options[0].ref]});
+    assert.equal(a.view().battle.players.P2.field.length,1);
+    return;
   }
   if (['set5_008','set5_034'].includes(id)) {
     const cast=a.view().battle.actions.find(x=>x.kind==='SPELL');

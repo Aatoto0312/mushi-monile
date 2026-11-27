@@ -105,6 +105,7 @@ function prepareView(r,s,viewer){
       const id=add({kind},'選択を決定',null,null,options,false);
       view.decision={actionId:id,min,max,exact:bounds.exactSelections??(kind==='CARDS'?null:1),ordered:true,firstOptions:pending.firstSelectionOptions?.filter(id=>options.includes(id)).map(ref)||null,
         options:options.map(id=>locate(id,!!pending.hiddenSelection,!!pending.continuation?.effect?.inspectOwnHidden)),atMostOneGroups:(entryConstraints?entryConstraints.atMostOneGroups:pending.selectionAtMostOneGroups||[]).map(group=>group.map(ref)),groups:(pending.selectionGroups||[]).map(group=>group.map(ref)),partitions:(pending.selectionPartitions||[]).map(group=>group.map(ref)),combinations:((batchStatus&&batchStatus.allowedCombinations)||pending.allowedCombinations||[]).map(group=>group.map(ref))};
+      if(pending.selectionPurpose==='HALVE_FIELDS')view.decision.prompt=pending.prompt;
       if(c.canCancelPendingCardUse&&c.canCancelPendingCardUse(s,viewer))view.decision.cancelActionId=add({kind:'CANCEL_CARD_USE'},'カードの使用を取り消す');
       if(pending.hiddenSelection)view.decision.options.sort((a,b)=>a.ref.localeCompare(b.ref));
     }

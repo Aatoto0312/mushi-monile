@@ -346,6 +346,36 @@
       return;
     }
     if(continuation.type==='FREE_CARD_USE'){beginFreeCardUse(state,continuation);return;}
+    if (continuation.type === 'HALVE_FIELDS') {
+      var players = continuation.players.slice();
+      if (players.length) {
+        var chooser = players.shift(), visible = insectCards(state.player(chooser).field);
+        if (visible.length) {
+          var prior = continuation.targets.map(function (id) {
+            var holder = findAnywhere(state,id);
+            return getCardDefinition(holder.instance.cardId).name + '（' + (state.player(holder.playerId).field.indexOf(holder.instance)+1) + '番目）';
+          });
+          var prompt = (prior.length ? '先に選ばれた虫：' + prior.join('、') + '。' : '') + '破壊する自分の虫を選んでください';
+          createCardSelection(state,{playerId:chooser,options:visible.map(function (c) { return c.instanceId; }),
+            exactSelections:Math.ceil(visible.length / 2),candidateZones:[ZONES.FIELD],selectionPurpose:'HALVE_FIELDS',prompt:prompt,
+            continuation:{type:'HALVE_FIELDS',players:players,targets:continuation.targets,sourceInstanceId:continuation.sourceInstanceId}});
+          state.pendingEffect.prompt=prompt;
+          return;
+        }
+        resumeAfterSelection(state,Object.assign({},continuation,{players:players}));
+        return;
+      }
+      var afterDestruction = [];
+      continuation.targets.forEach(function (id) {
+        destroyInsect(state,id,'SPELL',continuation.sourceInstanceId,null,{deferredFollowups:afterDestruction});
+      });
+      var jobs = afterDestruction.map(function (followup) {
+        return {playerId:followup.defenderPlayerId,label:getCardDefinition(followup.destroyedCard.cardId).name,
+          continuation:followup};
+      });
+      if (jobs.length) resumeAfterSelection(state,{type:'ORDER_TRIGGER_CONTINUATIONS',steps:jobs});
+      return;
+    }
     if (continuation.type === 'DISCARD_HAND_BY_EFFECT') {
       resolveEffectHandDiscard(state, continuation);
       return;
@@ -1524,6 +1554,7 @@
     var cards = work.ids.map(function (id) { return findInZone(state, owner, ZONES.HAND, id); }).filter(Boolean);
     var choices = work.replacements || {};
     function printedTrait(card, type) {
+      if (areInsectKeywordSkillsSuppressed(state, card)) return false;
       return (getCardDefinition(card.cardId).passiveAbilities || []).some(function (ability) {
         return (ability.effects || []).some(function (e) { return e.type === type; });
       });
@@ -2010,6 +2041,12 @@
       var target=findInZone(state,c.targetPlayerId,ZONES.FIELD,ids[0]);
       if (!target || target.faceDown) { throw new Error('表向きの相手虫を選んでください'); }
       applyDamage(state,sourceHolder&&sourceHolder.instance,target,c.amount,'EFFECT',c.sourceInstanceId,target.instanceId,{sourceControllerId:pending.playerId,suppressTerritoryDraw:!!c.suppressTerritoryDraw,effectId:'ENTRY_DAMAGE',multiplier:1,apVal:c.amount});
+      return ids;
+    }
+    if (c.type === 'HALVE_FIELDS') {
+      if (!ids.every(function (id) { var h=findInZone(state,pending.playerId,ZONES.FIELD,id); return h && !h.faceDown; }))
+        throw new Error('選んだ虫が場にいません');
+      resumeAfterSelection(state,Object.assign({},c,{targets:c.targets.concat(ids)}));
       return ids;
     }
     if (c.type === 'DISCARD_SELECTED_HAND') {
@@ -2821,6 +2858,10 @@
         var taxedTurn=state.turnNumber+(state.activePlayerId===playerId?1:2);
         nextOpponent.attackPayment={turn:taxedTurn,amount:effect.amount+
           (nextOpponent.attackPayment && nextOpponent.attackPayment.turn===taxedTurn?nextOpponent.attackPayment.amount:0)};
+      }
+      if (effect.type === 'HALVE_FIELDS') {
+        resumeAfterSelection(state,{type:'HALVE_FIELDS',sourceInstanceId:instance.instanceId,
+          players:[playerId,state.opponentOf(playerId)],targets:[]});
       }
       if (effect.type==='DAMAGE_ALL_VISIBLE_END_TURN') {
         var areaAmount=effect.amount;
@@ -4741,11 +4782,13 @@
     });
     var capturingSource = capture && findAnywhere(state, sourceInstanceId);
     var bottomDeckTrigger=capturingSource&&capturingSource.zone===ZONES.FIELD&&(capturingSource.instance.attachments||[]).some(function(att){var d=getCardDefinition(att.cardId);return d&&(d.enhancementEffects||[]).some(function(effect){return effect.type==='BOTTOM_DECK_HOST_ATTACK_KILL';});});
-    resumeAfterSelection(state, { type: 'DESTROYED_CARD_FOLLOWUP', destroyedCard: destroyedSnapshot,
+    var destructionFollowup = { type: 'DESTROYED_CARD_FOLLOWUP', destroyedCard: destroyedSnapshot,
       defenderPlayerId: defenderPlayerId, sourceType: sourceType, sourceInstanceId: sourceInstanceId,
       deferredAttachmentIds:deferAttachmentDestruction?attachmentsSnapshot.map(function(att){return att.instanceId;}):[], attachmentsSnapshot: attachmentsSnapshot, suppressHostKeywords: suppressHostKeywords, skipTerritoryDraw: !!opts.skipTerritoryDraw,
       skill: result && result.skill || null, captureEffect:capture||null, captureControllerId:attackKillSource&&attackKillSource.playerId||null,attackKillEffects:attackKillEffects,
-      hasBottomDeckTrigger:!!bottomDeckTrigger,destructionWatchers:destructionWatchers });
+      hasBottomDeckTrigger:!!bottomDeckTrigger,destructionWatchers:destructionWatchers };
+    if (opts.deferredFollowups) opts.deferredFollowups.push(destructionFollowup);
+    else resumeAfterSelection(state,destructionFollowup);
     return destroyedCard;
   }
 

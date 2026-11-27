@@ -95,7 +95,7 @@
   }
   function showDecision(){
    const d=vm.decision;if(!d||!enabled())return;
-   const body=open('カードを選択','効果の解決');chosen=[];
+   const body=open('カードを選択',d.prompt||'効果の解決');chosen=[];
    const summary=document.createElement('p');summary.textContent='選択中：0 / '+d.max+'枚（最大'+d.max+'枚）。カードをタップすると選択・解除できます。複数出す場合は、すべて選んでから決定してください。';body.append(summary);
    const list=document.createElement('div');list.className='online-choice-list';body.append(list);
    const confirm=button('選択を決定',()=>{const a=vm.actions.find(a=>a.id===d.actionId);if(a)execute(a,chosen.slice());},'CONFIRM_SELECTION');

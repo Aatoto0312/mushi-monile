@@ -971,7 +971,9 @@ BattleUI.prototype.renderPendingEffect = function (state) {
 
     var activeHumanId = this.cpuMode ? 'P1' : pending.playerId;
     if (pending.playerId === activeHumanId) {
-      if (pending.type === 'CHOICE_SELECTION') {
+      if (pending.type === 'CARD_SELECTION' && pending.selectionPurpose === 'HALVE_FIELDS') {
+        statusText.textContent = pending.prompt;
+      } else if (pending.type === 'CHOICE_SELECTION') {
         statusText.textContent = pending.prompt;
         if (choiceRow) {
           var self = this;

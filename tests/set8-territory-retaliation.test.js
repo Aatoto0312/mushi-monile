@@ -224,4 +224,24 @@ for (const mode of ['accept','decline','own']) r.test('hand replacement on effec
   r.assertEqual(findAnywhere(s,larva.instanceId).zone,mode==='accept'?'FIELD':'DISCARD');
   r.assert(!s.pendingEffect);
 });
+for(const count of [0,1,3])r.test('半死の道連れ choice order, hidden cards and simultaneous moves: '+count,()=>{
+  let s=h.newGame({rng:()=>0});h.toMainPhase(s);
+  const put=(pid)=>h.putInsectOnField(s,pid,'namitentou');
+  s.player('P1').field=[];s.player('P2').field=[];
+  const mine=Array.from({length:count},()=>put('P1').instanceId);
+  const theirs=put('P2').instanceId;const hidden=put('P2');hidden.faceDown=true;
+  const spell=h.addToHandRaw(s,'P1',getCardDefinition('set8_056'));s.player('P1').availableCost=10;
+  useSpell(s,'P1',spell.instanceId);
+  if(count){
+    r.assertEqual(s.pendingEffect.playerId,'P1');resolveCardSelection(s,'P1',mine.slice(0,Math.ceil(count/2)),true);
+    r.assertEqual(s.player('P1').field.length,count);
+    r.assert(s.pendingEffect.prompt.includes('ナミテントウ'));
+  }
+  s=Object.assign(new GameState(),JSON.parse(JSON.stringify(s)));
+  r.assertEqual(s.pendingEffect.playerId,'P2');r.assert(!s.pendingEffect.options.includes(hidden.instanceId));
+  resolveCardSelection(s,'P2',[theirs],true);
+  r.assertEqual(s.player('P1').field.length,Math.floor(count/2));r.assertEqual(s.player('P2').field.length,1);
+  while(s.pendingEffect){const player=s.pendingEffect.playerId;const cpu=new CpuAgent(player,{rng:()=>0});r.assert(cpu.executeAction(s,cpu.getPendingAction(s)));}
+  r.assertEqual(findAnywhere(s,spell.instanceId).zone,'DISCARD');
+});
 module.exports=r;if(require.main===module)r.runAll().then(x=>{if(x.failed)process.exitCode=1;});
