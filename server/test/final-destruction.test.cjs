@@ -145,3 +145,40 @@ test('SET6-031 unhealable damage reopens the replacement and CPU completes all c
   assert.equal(f.host.zone,'DISCARD');
   assert.equal(f.state.player('P2').territory.length,0);
 });
+
+test('SET5-007 two canonical watchers trigger serial draws and skip replaced destruction', () => {
+  const f=fixture();
+  for(let i=0;i<2;i++) f.state.player('P2').field.push(f.card('set5_007','P2','FIELD'));
+  const firstHand=f.state.player('P1').hand.length;
+  f.action('P1','ATTACK');
+  f.action('P2','CHOICE',1);
+  assert.equal(f.pending.selectionPurpose,'SIMULTANEOUS_TRIGGER_ORDER');
+  f.action('P2','CHOICE');
+  f.action('P1','TERRITORY');
+  f.restore();
+  assert.equal(f.pending.playerId,'P1');
+  f.action('P1','TERRITORY');
+  assert.equal(f.state.player('P1').hand.length,firstHand+2);
+  f.action('P2','TERRITORY');
+  assert.equal(f.pending,null);
+});
+
+test('SET5-007 provisional timing checks Flycatcher hand threshold in the chosen order', () => {
+  for(const watcherFirst of [true,false]){
+    const f=fixture();
+    f.state.player('P2').field=[f.card('set3_015','P2','FIELD',50),f.card('set5_007','P2','FIELD')];
+    f.state.player('P1').territory=[f.card('namitentou','P1','TERRITORY')];
+    assert.equal(f.state.player('P1').hand.length,4);
+    f.action('P1','ATTACK');
+    const order=f.pending.options.findIndex(o=>o.label.includes(watcherFirst?'捕食':'蠅取り'));
+    assert(order>=0);
+    f.action('P2','CHOICE',order);
+    f.action('P1','TERRITORY');
+    if(watcherFirst) {
+      assert.equal(f.pending.selectionPurpose,'OPPONENT_HAND_DISCARD');
+      f.action('P1','CARDS');
+    }
+    assert.equal(f.state.player('P1').hand.length,watcherFirst?4:5);
+    assert.equal(f.pending.playerId,'P2');
+  }
+});
