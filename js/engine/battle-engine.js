@@ -325,6 +325,15 @@
       state.pendingEffect.afterResolution = previous ? { type: 'SEQUENCE', steps: [previous, continuation] } : continuation;
       return;
     }
+    if (continuation.type === 'OFFER_DESTROYED_INSECT_TO_FOOD') {
+      var defeated = currentDestructionDiscard(state, continuation);
+      if (defeated) {
+        createCardSelection(state, {playerId: continuation.playerId, options: [defeated.instanceId],
+          minSelections: 0, maxSelections: 1, candidateZones: [ZONES.DISCARD],
+          selectionPurpose: 'DESTROYED_INSECT_TO_FOOD', continuation: continuation});
+      }
+      return;
+    }
     if (continuation.type === 'PAY_TERRITORY_DESTRUCTION_COST') {
       continueTerritoryDestructionCost(state, continuation);
       return;
@@ -1871,6 +1880,12 @@
       preserveDamageAfterMaxHpChange(state,selectedTargetAttachment.host,priorTargetMax);
       return returnedTargetAttachment;
     }
+    if (c.type === 'OFFER_DESTROYED_INSECT_TO_FOOD') {
+      var defeated = currentDestructionDiscard(state, c);
+      if (ids.length && defeated) moveCard(state, defeated.instanceId, ZONES.DISCARD, ZONES.FOOD,
+        {playerId: c.playerId, faceDown: false});
+      return;
+    }
     if (c.type === 'DEPLOY_FROM_FIELD_ABILITY') {
       if (!ids.length) { return; }
       var currentCandidates = getPendingFieldAbilityCandidates(state, pending);
@@ -2641,6 +2656,13 @@
         });
         opponent.keywordSuppressionUntilTurn = state.turnNumber + (state.activePlayerId === playerId ? 1 : 2);
         resumeAfterSelection(state,{type:'SEQUENCE',steps:hpRefresh});
+      }
+      if (effect.type === 'GRANT_ATTACK_DESTRUCTION_FOOD_NEXT_OPPONENT_TURN') {
+        var beneficiary = state.player(playerId);
+        var nextOpponentTurn = state.turnNumber + (state.activePlayerId === playerId ? 1 : 2);
+        beneficiary.destructionFoodGrants = (beneficiary.destructionFoodGrants || []).filter(function (grant) {
+          return grant.turn >= state.turnNumber;
+        }).concat([{turn: nextOpponentTurn, name: def.name}]);
       }
       if (effect.type === 'SUPPRESS_OPPONENT_TERRITORY_TRIGGER') {
         state.player(state.opponentOf(playerId)).territoryTriggerSuppressionUntilTurn = state.turnNumber;
@@ -4978,9 +5000,24 @@
   }
 
   // 死亡誘発能力を解決 (host自身 + attachments 双方)
+  function currentDestructionDiscard(state, continuation) {
+    var holder = findAnywhere(state, continuation.targetId);
+    if (holder && holder.zone === ZONES.DISCARD && !holder.instance.faceDown &&
+        (holder.instance.runtimeFlags.fieldEntrySerial || 0) === continuation.fieldEntrySerial) return holder.instance;
+    return null;
+  }
+
   function collectOtherOwnDestructionTriggers(state,destroyedCard,controllerId,sourceType,sourceInstanceId){
     var jobs=[];
     if(destroyedCard.faceDown)return jobs;
+    if (sourceType === 'ATTACK' && state.activePlayerId !== controllerId) {
+      (state.player(controllerId).destructionFoodGrants || []).forEach(function (grant, index) {
+        if (grant.turn !== state.turnNumber) return;
+        jobs.push({triggerId: 'destruction-food-' + index, playerId: controllerId, label: grant.name,
+          continuation: {type: 'OFFER_DESTROYED_INSECT_TO_FOOD', playerId: controllerId,
+            targetId: destroyedCard.instanceId, fieldEntrySerial: destroyedCard.runtimeFlags.fieldEntrySerial || 0}});
+      });
+    }
     state.player(controllerId).field.forEach(function(watcher){
       if(watcher.instanceId===destroyedCard.instanceId||watcher.faceDown||areInsectKeywordSkillsSuppressed(state,watcher))return;
       var definition=getCardDefinition(watcher.cardId),snapshot=JSON.parse(JSON.stringify(watcher));snapshot.controllerId=controllerId;

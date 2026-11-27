@@ -78,4 +78,12 @@
     card.implementationStatus = root.CardStatus.PLAYABLE;
     root.cardRegistry.register(card);
   }());
+  (function registerDestructionFoodSpell() {
+    var card = new root.CardDefinition(JSON.parse(JSON.stringify(catalog.find(function (row) {
+      return row.id === 'set7_062';
+    }))));
+    card.cardEffects[0].type = 'GRANT_ATTACK_DESTRUCTION_FOOD_NEXT_OPPONENT_TURN';
+    card.implementationStatus = root.CardStatus.PLAYABLE;
+    root.cardRegistry.register(card);
+  }());
 }(globalThis));

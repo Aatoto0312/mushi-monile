@@ -182,3 +182,49 @@ test('SET5-007 provisional timing checks Flycatcher hand threshold in the chosen
     assert.equal(f.pending.playerId,'P2');
   }
 });
+
+function castDestructionFood(f) {
+  f.state.activePlayerId='P2';
+  f.state.player('P2').hand=[f.card('set7_062','P2','HAND')];
+  f.state.player('P2').availableCost=1;
+  f.action('P2','SPELL');
+  assert.equal(f.state.player('P2').availableCost,0);
+  assert(f.state.player('P2').discard.some(c=>c.cardId==='set7_062'));
+  f.action('P2','END');
+  assert.equal(f.state.activePlayerId,'P1');
+  f.state.phase='MAIN_PHASE';
+}
+
+test('SET7-062 offers every confirmed attack death next opponent turn, including a decline and a restore', () => {
+  const f=fixture();
+  castDestructionFood(f);
+  f.state.player('P2').field=[f.card('namitentou','P2','FIELD',50),f.card('namitentou','P2','FIELD',50)];
+  for(const accept of [true,false]){
+    f.state.player('P1').field.push(f.card('set1_003','P1','FIELD'));
+    f.action('P1','ATTACK');
+    assert.equal(f.pending.selectionPurpose,'DESTROYED_INSECT_TO_FOOD');
+    assert.equal(prepareView(f.runtime,f.state,'SPECTATOR').view.decision,null);
+    f.restore();
+    f.action('P2','CARDS',accept?0:null);
+    f.action('P2','TERRITORY');
+    assert.equal(f.state.player('P2').food.filter(c=>c.cardId==='namitentou').length,1);
+  }
+});
+
+test('SET7-062 does not move a replaced kill, effect destruction or a kill outside its turn', () => {
+  for(const situation of ['replacement','effect','expired']){
+    const f=fixture();
+    castDestructionFood(f);
+    f.host.currentHp=100;
+    if(situation==='effect')f.c.destroyInsect(f.state,f.hostId,'SPELL',null);
+    else {
+      if(situation==='expired')f.state.turnNumber+=2;
+      f.action('P1','ATTACK');
+      f.action('P2','CHOICE',situation==='expired'?1:0);
+      if(situation==='replacement'){f.action('P2','TERRITORY');f.action('P2','TERRITORY');}
+      else f.action('P2','TERRITORY');
+    }
+    assert.equal(f.pending,null,situation);
+    assert.equal(f.state.player('P2').food.length,0);
+  }
+});
