@@ -3494,6 +3494,8 @@
       if(!holder||!copyChoices.length)throw new Error('コピー元にできる強化カードがありません');
       createCardSelection(state,{playerId:playerId,options:copyChoices.map(function(card){return card.instanceId;}),exactSelections:1,candidateZones:['ATTACHMENT'],selectionPurpose:'COPY_ENHANCEMENT_SOURCE',continuation:{type:'ATTACH_EXISTING_COPY',attachmentInstanceId:attachment.instanceId,sourceZone:holder.zone,hostInstanceId:host.instanceId,fieldEntrySerial:host.runtimeFlags.fieldEntrySerial||0,entryEffect:options.entryEffect}});return {pending:true};
     }
+    // The recipient is already covered by oldMax, including any mirror on it.
+    var foodHp = holder && holder.zone === ZONES.FOOD ? snapshotFoodAttachmentHp(state).filter(function(item){return item.host !== host;}) : [];
     if(holder){var sourceCards=getPlayerZoneArray(state,holder.playerId,holder.zone);sourceCards.splice(sourceCards.indexOf(attachment),1);}
     attachment.controllerId=playerId;
     attachment.faceDown=false;
@@ -3501,6 +3503,7 @@
     stampEquipmentColor(state,attachment);
     if(options.copySource)setCopiedEnhancementSource(state,attachment,options.copySource);
     preserveDamageAfterMaxHpChange(state,host,oldMax);
+    if (foodHp.length) refreshFoodAttachmentHp(state,foodHp);
     resolveAttachmentEntryEffects(state,playerId,attachment,options.afterResolution);
     return attachment;
   }

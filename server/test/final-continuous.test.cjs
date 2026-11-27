@@ -186,3 +186,17 @@ test('Suppression removes one larval bonus per host and retains each host damage
   assert.deepEqual([a.currentHp,b.currentHp],[10,70]);
   assert.equal(c.getEffectiveAP(s,a,200),200);
 });
+
+test('SET5-052 observes a food enhancement forcibly attached to a different host', () => {
+  const {c,s,put}=fixture();
+  const mirrorHost=put('P1','set6_045','FIELD'), recipient=put('P1','set5_020','FIELD');
+  const mirror=put('P1','set5_052','HAND'), deploy=put('P1','set4_062','HAND');
+  const foodAttachment=put('P1','minomushi_no_kakuremino','FOOD');
+  for(let i=0;i<5;i++) put('P1','set1_003','FOOD');
+  c.useEnhancement(s,'P1',mirror.instanceId,mirrorHost.instanceId);
+  mirrorHost.currentHp=200;
+  c.useSpell(s,'P1',deploy.instanceId,[foodAttachment.instanceId]);
+  c.resolveCardSelection(s,'P1',[recipient.instanceId],true);
+  assert.equal(recipient.attachments[0].instanceId,foodAttachment.instanceId);
+  assert.equal(mirrorHost.zone,'DISCARD');
+});
