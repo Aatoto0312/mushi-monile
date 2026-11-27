@@ -237,6 +237,7 @@
       if (card.runtimeFlags) {
         delete card.runtimeFlags.receivedFirstSpellStat;
         if(card.runtimeFlags.linkedConcealment){delete card.runtimeFlags.linkedConcealment;card.faceDown=false;}
+        delete card.runtimeFlags.faceDownDiscardOnDestruction;
         delete card.runtimeFlags.unhealableDamage;
         delete card.runtimeFlags.damageDoesNotHeal;
         delete card.runtimeFlags.destroyOnAttackTurn;

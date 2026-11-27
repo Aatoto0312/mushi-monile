@@ -101,4 +101,15 @@
     card.implementationStatus = root.CardStatus.PLAYABLE;
     root.cardRegistry.register(card);
   }());
+  (function registerDiscardRevival() {
+    var card = new root.CardDefinition(JSON.parse(JSON.stringify(catalog.find(function (row) {
+      return row.id === 'set8_001';
+    }))));
+    Object.assign(card.skills[0], {id: card.id + '_skill_1', timing: 'ATTACK',
+      effects: [{type: 'DAMAGE_DOES_NOT_HEAL'}], additionalCost: []});
+    Object.assign(card.passiveAbilities[0], {timing: 'ACTIVATED_DISCARD',
+      effects: [{type: 'REVIVE_SELF_WITH_FACE_DOWN_DESTRUCTION', cost: 6}]});
+    card.implementationStatus = root.CardStatus.PLAYABLE;
+    root.cardRegistry.register(card);
+  }());
 }(globalThis));

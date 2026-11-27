@@ -11,6 +11,7 @@ function run(r,s,op,ids=[]){const c=r.context,p=op.playerId;
     case 'ENHANCE':return c.useEnhancement(s,p,op.source,op.target,op.color);
     case 'ATTACK':return c.performAttack(s,op.source,op.target,op.targetType,op.skillId,op.sacrifice);
     case 'MULTI_ATTACK':return c.beginMultiTargetAttackSelection(s,op.source,op.skillId);
+    case 'DISCARD_ABILITY':return c.activateDiscardAbility(s,p,op.source,op.abilityIndex);
     case 'FIELD_ABILITY':return c.activateFieldAbility(s,p,op.source,op.abilityIndex);
     case 'END':return c.endTurn(s);
     case 'CHOICE':return c.resolveChoiceSelection(s,p,op.value);
@@ -131,6 +132,8 @@ function prepareView(r,s,viewer){
         }
       }
     }
+    for(const ability of c.getDiscardAbilityActions(s,viewer))add({kind:'DISCARD_ABILITY',source:ability.source,abilityIndex:ability.abilityIndex},
+      '捨て札の特性：'+ability.label+'（コスト'+ability.cost+'）',ability.source);
     for(const source of player.field){
       for(const ability of c.getFieldAbilityActions(s,viewer,source.instanceId))add({kind:'FIELD_ABILITY',source:source.instanceId,abilityIndex:ability.abilityIndex},'特性：'+ability.label,source.instanceId);
       for(const skill of c.getEffectiveAttackSkills(s,source)){

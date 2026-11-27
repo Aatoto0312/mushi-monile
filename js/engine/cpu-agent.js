@@ -103,6 +103,9 @@
       return true;
     });
     if (fieldAbilityAction) { return fieldAbilityAction; }
+    var discardAction = global.getDiscardAbilityActions(state, this.playerId)[0];
+    if (discardAction) return {type: 'ACTIVATE_DISCARD_ABILITY', sourceInstanceId: discardAction.source,
+      abilityIndex: discardAction.abilityIndex};
 
     // A. 召喚可能な虫を探す (availableCost 以下のコスト)
     var playableInsects = player.hand.filter(function (inst) {
@@ -337,6 +340,10 @@
       if(action.type==='CANCEL_CARD_PAYMENT'){global.cancelPendingEnhancementPayment(state,this.playerId);return true;}
       if (action.type === 'SUMMON') {
         global.summonInsect(state, this.playerId, action.instanceId, {alternative:!!action.alternative});
+        return true;
+      }
+      if (action.type === 'ACTIVATE_DISCARD_ABILITY') {
+        global.activateDiscardAbility(state, this.playerId, action.sourceInstanceId, action.abilityIndex);
         return true;
       }
       if (action.type === 'ACTIVATE_FIELD_ABILITY') {

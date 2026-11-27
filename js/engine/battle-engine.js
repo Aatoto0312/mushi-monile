@@ -325,6 +325,11 @@
       state.pendingEffect.afterResolution = previous ? { type: 'SEQUENCE', steps: [previous, continuation] } : continuation;
       return;
     }
+    if (continuation.type === 'TURN_DESTROYED_DISCARD_FACE_DOWN') {
+      var revivedCorpse = currentDestructionDiscard(state, continuation);
+      if (revivedCorpse) revivedCorpse.faceDown = true;
+      return;
+    }
     if (continuation.type === 'OFFER_DESTROYED_INSECT_TO_FOOD') {
       var defeated = currentDestructionDiscard(state, continuation);
       if (defeated) {
@@ -1523,6 +1528,34 @@
       if (candidates.length) { actions.push({abilityIndex:index,label:ability.name,candidateIds:candidates.map(function(card) { return card.instanceId; })}); }
     });
     return actions;
+  }
+
+  function getDiscardAbilityActions(state, playerId) {
+    if (state.pendingEffect || state.phase !== Phases.MAIN_PHASE || state.activePlayerId !== playerId) return [];
+    var player = state.player(playerId), actions = [];
+    player.discard.forEach(function (card) {
+      if (card.faceDown) return;
+      var def = getCardDefinition(card.cardId);
+      (def && def.passiveAbilities || []).forEach(function (ability, index) {
+        if (ability.timing !== 'ACTIVATED_DISCARD' || !def.isPlayable()) return;
+        var effect = ability.effects[0];
+        if (effect.type !== 'REVIVE_SELF_WITH_FACE_DOWN_DESTRUCTION' || player.availableCost < effect.cost ||
+            isDiscardRevivalBlocked(state) || areInsectKeywordSkillsSuppressed(state, card)) return;
+        actions.push({source: card.instanceId, abilityIndex: index, cost: effect.cost, label: ability.name});
+      });
+    });
+    return actions;
+  }
+
+  function activateDiscardAbility(state, playerId, sourceInstanceId, abilityIndex) {
+    var action = getDiscardAbilityActions(state, playerId).find(function (option) {
+      return option.source === sourceInstanceId && option.abilityIndex === abilityIndex;
+    });
+    if (!action) throw new Error('現在使用できる捨て札の特性ではありません');
+    state.player(playerId).availableCost -= action.cost;
+    return moveCard(state, sourceInstanceId, ZONES.DISCARD, ZONES.FIELD, {playerId: playerId, faceDown: false,
+      runtimeFlags: {faceDownDiscardOnDestruction: action.label,
+        fieldEntryCause: {kind: 'TRAIT', abilityName: action.label, sourceInstanceId: sourceInstanceId, playerId: playerId}}});
   }
 
   function getFieldAbilityActions(state, playerId, sourceInstanceId) {
@@ -5100,6 +5133,12 @@
 
   function collectOtherOwnDestructionTriggers(state,destroyedCard,controllerId,sourceType,sourceInstanceId){
     var jobs=[];
+    var revivalName = destroyedCard.runtimeFlags.faceDownDiscardOnDestruction;
+    if (revivalName) {
+      jobs.push({triggerId: 'revived-discard', playerId: controllerId, label: revivalName,
+        continuation: {type: 'TURN_DESTROYED_DISCARD_FACE_DOWN', targetId: destroyedCard.instanceId,
+          fieldEntrySerial: destroyedCard.runtimeFlags.fieldEntrySerial || 0}});
+    }
     if(destroyedCard.faceDown)return jobs;
     if (sourceType === 'ATTACK' && state.activePlayerId !== controllerId) {
       (state.player(controllerId).destructionFoodGrants || []).forEach(function (grant, index) {
@@ -5521,6 +5560,8 @@ function endTurn(state) {
   global.getFreeCardUseOptions=getFreeCardUseOptions;
   global.useSpell = useSpell;
   global.getSpellTargetCandidates = getSpellTargetCandidates;
+  global.getDiscardAbilityActions = getDiscardAbilityActions;
+  global.activateDiscardAbility = activateDiscardAbility;
   global.getFieldAbilityActions = getFieldAbilityActions;
   global.activateFieldAbility = activateFieldAbility;
   global.getPendingEntrySelectionConstraints = getPendingEntrySelectionConstraints;

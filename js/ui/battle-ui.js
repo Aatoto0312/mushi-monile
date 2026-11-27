@@ -839,7 +839,17 @@
       return;
     }
     if (!pending || pending.type !== 'DISCARD_INSECT_SELECTION') {
-      this.showCardDetail(instance, []);
+      var self = this;
+      var actions = this.cpuMode && playerId !== 'P1' ? [] : global.getDiscardAbilityActions(this.state, playerId)
+        .filter(function (action) { return action.source === instance.instanceId; })
+        .map(function (action) {
+          return {label: '特性を使う：' + action.label + '（コスト' + action.cost + '）', onSelect: function () {
+            try { global.activateDiscardAbility(self.state, playerId, instance.instanceId, action.abilityIndex);
+              self.hideCardDetail(); self.render(); }
+            catch (error) { showUserError(error); self.render(); }
+          }};
+        });
+      this.showCardDetail(instance, actions);
       return;
     }
     if (pending.playerId !== playerId || pending.options.indexOf(instance.instanceId) === -1) return;

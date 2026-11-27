@@ -228,3 +228,103 @@ test('SET7-062 does not move a replaced kill, effect destruction or a kill outsi
     assert.equal(f.state.player('P2').food.length,0);
   }
 });
+
+function setupRevival(f, playerId='P1') {
+  const player=f.state.player(playerId), insect=f.card('set8_001',playerId,'DISCARD');
+  player.discard.push(insect);
+  player.availableCost=6;
+  return insect.instanceId;
+}
+
+test('SET8-001 absolute six-cost revival is a private voluntary main action, legal through CPU and gateway', () => {
+  const f=fixture(), id=setupRevival(f);
+  const player=f.state.player('P1');
+  player.field=[];
+  player.nextUseCostModifiers=[{cardType:'INSECT',amount:3,endTurn:f.state.turnNumber}];
+  const available=()=>prepareView(f.runtime,f.state,'P1').view.actions.some(a=>a.kind==='DISCARD_ABILITY');
+  assert(available());
+  for(const condition of ['poor','phase','inactive','pending','facedown','blocker']){
+    const g=fixture(), target=setupRevival(g);
+    if(condition==='poor')g.state.player('P1').availableCost=5;
+    if(condition==='phase')g.state.phase='SET_PHASE';
+    if(condition==='inactive')g.state.activePlayerId='P2';
+    if(condition==='pending')g.c.triggerTerritoryDrawSelection(g.state,'P2');
+    if(condition==='facedown')g.c.findAnywhere(g.state,target).instance.faceDown=true;
+    if(condition==='blocker'){
+      const blocker=g.runtime.definitions.find(d=>d.passiveAbilities.some(a=>a.effects?.some(e=>e.type==='BLOCK_DISCARD_TO_FIELD_INSECT_SUMMONS')));
+      g.state.player('P2').field.push(g.card(blocker.id,'P2','FIELD'));
+    }
+    assert.equal(g.c.getDiscardAbilityActions(g.state,'P1').length,0,condition);
+    assert.throws(()=>g.c.activateDiscardAbility(g.state,'P1',target,0));
+    assert.equal(g.c.findAnywhere(g.state,target).zone,'DISCARD');
+  }
+  vm.runInContext(fs.readFileSync(require.resolve('../../js/engine/cpu-agent.js'),'utf8'),f.c);
+  const cpu=new f.c.CpuAgent('P1',{rng:()=>0});
+  const move=cpu.decideMainPhaseAction(f.state);
+  assert.equal(move.type,'ACTIVATE_DISCARD_ABILITY');
+  const saved=f.runtime.restore(f.state);
+  assert(cpu.executeAction(saved,move));
+  assert.equal(saved.player('P1').availableCost,0);
+  f.action('P1','DISCARD_ABILITY');
+  assert.equal(f.state.player('P1').availableCost,0);
+  assert.equal(f.c.findAnywhere(f.state,id).instance.currentHp,1700);
+  const target=f.card('set1_003','P2','FIELD',4000);
+  f.state.player('P2').field=[target];
+  f.action('P1','ATTACK');
+  assert.equal(f.c.findAnywhere(f.state,target.instanceId).instance.runtimeFlags.unhealableDamage,1100);
+});
+
+test('SET8-001 marks only its own revival and confirmed destruction, surviving loss of its trait', () => {
+  for(const route of ['revived','other-revival','hand-return','armor']){
+    const f=fixture(),id=setupRevival(f);
+    if(route==='other-revival')f.c.moveCard(f.state,id,'DISCARD','FIELD',{playerId:'P1'});
+    else f.action('P1','DISCARD_ABILITY');
+    const insect=f.c.findAnywhere(f.state,id).instance;
+    insect.runtimeFlags.suppressKeywordSkills=true;
+    if(route==='hand-return'){
+      f.c.moveCard(f.state,id,'FIELD','HAND',{playerId:'P1'});
+      f.c.moveCard(f.state,id,'HAND','FIELD',{playerId:'P1'});
+    }
+    if(route==='armor'){
+      const armor=f.runtime.definitions.find(d=>d.enhancementEffects.some(e=>e.type==='DESTRUCTION_REPLACEMENT'));
+      insect.attachments.push(f.card(armor.id,'P1','FIELD'));
+      f.c.destroyInsect(f.state,id,'SPELL',null);
+      assert.equal(insect.zone,'FIELD');
+    }
+    f.c.destroyInsect(f.state,id,'SPELL',null);
+    assert.equal(insect.zone,'DISCARD');
+    assert.equal(insect.faceDown,route==='revived'||route==='armor');
+    if(insect.faceDown){
+      f.state.player('P1').availableCost=6;
+      assert.equal(f.c.getDiscardAbilityActions(f.state,'P1').length,0);
+      for(const viewer of ['P1','P2','SPECTATOR']){
+        const card=prepareView(f.runtime,f.state,viewer).view.players.P1.discard.at(-1);
+        assert.equal(card.hidden,true);assert.equal(card.cardId,undefined);
+      }
+    }
+  }
+});
+
+test('SET7-062 / SET8-001 official same-controller order decides food or face-down discard after restore', () => {
+  for(const treasureFirst of [true,false]){
+    const f=fixture();
+    f.state.activePlayerId='P2';
+    const id=setupRevival(f,'P2');
+    f.action('P2','DISCARD_ABILITY');
+    castDestructionFood(f);
+    f.state.player('P2').field=f.state.player('P2').field.filter(card=>card.instanceId===id);
+    f.c.findAnywhere(f.state,id).instance.currentHp=10;
+    f.action('P1','ATTACK');
+    assert.equal(f.pending.selectionPurpose,'SIMULTANEOUS_TRIGGER_ORDER');
+    const order=f.pending.options.findIndex(o=>o.label.includes(treasureFirst?'置き土産':'奈落復活'));
+    assert(order>=0);
+    f.restore();
+    f.action('P2','CHOICE',order);
+    if(treasureFirst)f.action('P2','CARDS');
+    f.action('P2','TERRITORY');
+    const result=f.c.findAnywhere(f.state,id);
+    assert.equal(result.zone,treasureFirst?'FOOD':'DISCARD');
+    assert.equal(result.instance.faceDown,!treasureFirst);
+    assert.equal(f.pending,null);
+  }
+});
