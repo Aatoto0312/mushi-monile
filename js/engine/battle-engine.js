@@ -122,6 +122,7 @@
     state.phase = Phases.TURN_START;
     state.playerOrder.forEach(function(pid){state.player(pid).field.forEach(function(card){var reveal=card.runtimeFlags&&card.runtimeFlags.revealOnPlayerTurn;if(reveal&&reveal.playerId===ap&&state.turnNumber>reveal.afterTurn){card.faceDown=false;delete card.runtimeFlags.revealOnPlayerTurn;emitBattleEvent(state,'TURN_FACE_UP',{targetInstanceId:card.instanceId,playerId:pid});}});});
 
+    refreshFieldFamilyGuards(state);
     var isFirstTurnFirstPlayer =
       state.turnNumber === 1 && state.activePlayerId === state.firstPlayerId;
 
@@ -343,6 +344,7 @@
       continueTerritoryDestructionCost(state, continuation);
       return;
     }
+    if (continuation.type === 'REFRESH_FIELD_FAMILY_GUARDS') { refreshFieldFamilyGuards(state); return; }
     if (continuation.type === 'CHECK_CONDITIONAL_HP') {
       var target = findAnywhere(state,continuation.instanceId);
       if (target && target.zone === ZONES.FIELD && target.instance.currentHp <= 0 &&
@@ -554,7 +556,8 @@
       var affected = findAnywhere(state,continuation.instanceId);
       if (affected && affected.zone === ZONES.FIELD &&
           (affected.instance.runtimeFlags.fieldEntrySerial || 0) === continuation.fieldEntrySerial) {
-        preserveDamageAfterMaxHpChange(state,affected.instance,continuation.previousMaxHp);
+        var familyDelta = (affected.instance.runtimeFlags.fieldFamilyHp || 0) - (continuation.previousFamilyHp || 0);
+        preserveDamageAfterMaxHpChange(state,affected.instance,continuation.previousMaxHp + familyDelta);
       }
       return;
     }
@@ -956,6 +959,7 @@
         holder.instance.faceDown = true;
         holder.instance.runtimeFlags = holder.instance.runtimeFlags || {};
         holder.instance.runtimeFlags.faceDownUntilTurn = continuation.endTurn;
+        refreshFieldFamilyGuards(state);
       }
       return;
     }
@@ -1097,7 +1101,6 @@
     if (destinationZone === 'FIELD') {
       // FIELD へ出す (コスト不要、通常召喚ではない)
       moveCard(state, card.instanceId, ZONES.RESOLVING, ZONES.FIELD, { playerId: playerId });
-      card.currentHp = card.baseHp || getCardDefinition(card.cardId).baseHp;
       card.baseHp = card.baseHp || getCardDefinition(card.cardId).baseHp;
       card.attackedThisTurn = false;
       card.faceDown = false;
@@ -1391,7 +1394,6 @@
 
     player.nextUseCostModifiers=(player.nextUseCostModifiers||[]).filter(function(modifier){return state.turnNumber<=modifier.endTurn&&!matchesNextUseCostModifier(state,playerId,def,modifier);});
     moveCard(state, handInstanceId, ZONES.HAND, ZONES.FIELD, { playerId: playerId, runtimeFlags:{fieldEntryCause:{kind:'SUMMON',method:summonOptions.alternative?'ALTERNATIVE_SUMMON':'NORMAL_SUMMON',paidCost:summonOptions.alternative?0:summonCost,playerId:playerId}} });
-    held.currentHp = def.baseHp;
     endEquipmentAttackWindow(state);
     emitBattleEvent(state,'SUMMON',{sourceInstanceId:held.instanceId,playerId:playerId});
     held.baseHp = def.baseHp;
@@ -2073,7 +2075,7 @@
         });
       }).map(function(host){return {host:host,maxHp:calculateMaxHp(host,state)};}):[];
       ids.forEach(function(id){var card=legalEntries.filter(function(candidate){return candidate.instanceId===id;})[0];
-        if(c.effect.operation==='SET_FACE'){if(card.zone===ZONES.FOOD)setFoodFace(state,card,c.effect.targetFaceDown);else card.faceDown=c.effect.targetFaceDown;}
+        if(c.effect.operation==='SET_FACE'){if(card.zone===ZONES.FOOD)setFoodFace(state,card,c.effect.targetFaceDown);else {card.faceDown=c.effect.targetFaceDown;if(card.zone===ZONES.FIELD)refreshFieldFamilyGuards(state);}}
         else if(c.effect.operation==='STAT_MODIFIER')addStatModifier(state,card,{sourceInstanceId:c.sourceInstanceId,stat:c.effect.stat,amount:c.effect.amount});
         else if(c.effect.operation==='DESTROY')destroyInsect(state,id,'EFFECT',c.sourceInstanceId);
         else if (c.effect.operation === 'DISCARD_TO_RETURN_SOURCE') {
@@ -2720,7 +2722,7 @@
         state.playerOrder.forEach(function(pid) {
           state.player(pid).field.forEach(function(card) {
             hpRefresh.push({type:'REFRESH_FIELD_HP_AFTER_SUPPRESSION',instanceId:card.instanceId,
-              fieldEntrySerial:card.runtimeFlags.fieldEntrySerial || 0, previousMaxHp:calculateMaxHp(card,state)});
+              fieldEntrySerial:card.runtimeFlags.fieldEntrySerial || 0, previousMaxHp:calculateMaxHp(card,state),previousFamilyHp:card.runtimeFlags.fieldFamilyHp || 0});
           });
         });
         opponent.keywordSuppressionUntilTurn = state.turnNumber + (state.activePlayerId === playerId ? 1 : 2);
@@ -2864,6 +2866,7 @@
         var hiddenTarget=chosenTargetInstanceId&&findInZone(state,playerId,ZONES.FIELD,chosenTargetInstanceId);
         if(!hiddenTarget||hiddenTarget.faceDown)throw new Error('表向きの自分の虫を選んでください');
         hiddenTarget.faceDown=true;hiddenTarget.runtimeFlags=hiddenTarget.runtimeFlags||{};hiddenTarget.runtimeFlags.faceDownUntilTurn=state.turnNumber+(effect.endTurnOffset||0);
+        refreshFieldFamilyGuards(state);
       }
       if(effect.type==='GRANT_OPPONENT_SPELL_IMMUNITY'){
         var immuneTarget=chosenTargetInstanceId&&findInZone(state,playerId,ZONES.FIELD,chosenTargetInstanceId);
@@ -2882,7 +2885,7 @@
         var topDef = getCardDefinition(top.cardId);
         var dest = topDef && topDef.type === CardTypes.INSECT ? effect.insectTo : effect.otherTo;
         var routed = moveCard(state, top.instanceId, ZONES.DECK, dest, { playerId: playerId, faceDown:false,runtimeFlags:dest===ZONES.FIELD?spellEntryFlags(state,playerId,instance,effect.destroyInsectAtEndTurn?{destroyAtEndTurn:state.turnNumber}:null):null });
-        if (dest === ZONES.FIELD) { routed.currentHp=topDef.baseHp; routed.baseHp=topDef.baseHp; routed.attackedThisTurn=false; if(effect.destroyInsectAtEndTurn){routed.runtimeFlags.destroyAtEndTurn=state.turnNumber;} }
+        if (dest === ZONES.FIELD) { routed.attackedThisTurn=false; if(effect.destroyInsectAtEndTurn){routed.runtimeFlags.destroyAtEndTurn=state.turnNumber;} }
       }
       if (effect.type === 'MOVE_MATCHING_COLOR_INSECTS') {
         var selected = chosenIds.map(function(id){return findInZone(state,playerId,effect.from,id);});
@@ -2935,7 +2938,7 @@
         var fd=getCardDefinition(first.cardId), sd=getCardDefinition(second.cardId);
         if(fd.type!==CardTypes.INSECT||sd.type!==CardTypes.INSECT||(effect.requireSameCost&&fd.cost!==sd.cost)) throw new Error('交換条件を満たしていません');
         batchMoveCards(state,[{instanceId:first.instanceId,from:effect.firstZone,to:effect.secondZone,playerId:playerId,runtimeFlags:effect.secondZone===ZONES.FIELD?spellEntryFlags(state,playerId,instance):null},{instanceId:second.instanceId,from:effect.secondZone,to:effect.firstZone,playerId:playerId,runtimeFlags:effect.firstZone===ZONES.FIELD?spellEntryFlags(state,playerId,instance):null}]);
-        first.currentHp=fd.baseHp; first.baseHp=fd.baseHp; first.attackedThisTurn=effect.enteringCannotAttackThisTurn===true;
+        first.attackedThisTurn=effect.enteringCannotAttackThisTurn===true;
       }
       if (effect.type === 'EXCHANGE_MATCHING_FORM') {
         var formSelection = getComplexSpellSelection(state, playerId, instance.instanceId, effect);
@@ -3492,6 +3495,7 @@
       var refreshed=getOwnAttachments(state,playerId,holder.instance.instanceId);
       createCardSelection(state,{playerId:playerId,options:refreshed.map(function(source){return source.instanceId;}),exactSelections:1,candidateZones:['ATTACHMENT'],selectionPurpose:'COPY_ENHANCEMENT_SOURCE',continuation:{type:'RESELECT_TRANSFERRED_COPY',attachmentInstanceId:holder.instance.instanceId}});
     }
+    refreshFieldFamilyGuards(state);
     revalidateSpearHosts(state);
     if(!isCopy)resolveAttachmentEntryEffects(state,playerId,holder.instance,null,true);
     return holder.instance;
@@ -3682,7 +3686,7 @@
       }
     });
     preserveDamageAfterMaxHpChange(state, target, previousMaxHp);
-    if(discardSummons)target.runtimeFlags.suppressKeywordSkills=true;
+    if(discardSummons){target.runtimeFlags.suppressKeywordSkills=true;refreshFieldFamilyGuards(state);}
     if (summons||discardSummons) { resolveFieldEntryEffects(state, target.instanceId); }
     emitBattleEvent(state,'ENHANCEMENT_USED',{sourceInstanceId:held.instanceId,targetInstanceId:target.instanceId,playerId:playerId});
     if (enhancementCost > 0 && (def.enhancementEffects || []).some(function (effect) { return effect.type === 'HIDE_ENEMY_ON_PAID_ATTACHMENT'; })) {
@@ -3894,6 +3898,7 @@
   function hasTargetRule(state, instance, rule) {
     if (!instance || instance.faceDown) { return false; }
     if(instance.runtimeFlags&&instance.runtimeFlags.suppressKeywordSkills||areInsectKeywordSkillsSuppressed(state,instance)){return false;}
+    if (rule === 'FORCE_ATTACK_TO_SELF_GROUP' && activeFieldFamilyGuard(state,instance)) return true;
     if (rule === 'FORCE_ATTACK_TO_SELF_GROUP' && instance.runtimeFlags &&
         instance.runtimeFlags.forceAttackTargetUntilTurn === state.turnNumber) { return true; }
     var def = getCardDefinition(instance.cardId);
@@ -4278,6 +4283,7 @@
             defender.faceDown = true;
             if (!defender.runtimeFlags) { defender.runtimeFlags = {}; }
             defender.runtimeFlags.faceDownUntil = 'UNTIL_END_OF_TURN';
+        refreshFieldFamilyGuards(state);
             result.turnedFaceDown = true;
           }
           if (effect.type === 'MOVE_ATTACK_TARGET_TO_HAND' && targetType === 'INSECT' && defender.zone === ZONES.FIELD) {
@@ -5300,7 +5306,7 @@
     if (card.zone === ZONES.FIELD && card.currentHp <= 0) {
       destroyInsect(state, card.instanceId, 'EFFECT', null, null, { skipTerritoryDraw: true });
     }
-    if (!deferRevalidation) global.requestSpearHostRevalidation(state);
+    if (!deferRevalidation) { refreshFieldFamilyGuards(state); global.requestSpearHostRevalidation(state); }
   }
 
   function refreshLinkedConcealments(state, endingPlayer) {
@@ -5423,7 +5429,7 @@ function endTurn(state) {
     // ターン番号更新に伴い、期限切れ statModifier を全場面で掃除
     var refreshSteps=[{type:'REVALIDATE_SPEAR_HOSTS'}];
     allPlayers.forEach(function(pid){state.player(pid).field.forEach(function(card){refreshSteps.push({type:'END_TURN_REFRESH_STATS',instanceId:card.instanceId,fieldEntrySerial:card.runtimeFlags.fieldEntrySerial||0,previousTurn:state.turnNumber-1});});});
-    refreshSteps.push({type:'REVALIDATE_SPEAR_HOSTS'});
+    refreshSteps.push({type:'REFRESH_FIELD_FAMILY_GUARDS'},{type:'REVALIDATE_SPEAR_HOSTS'});
     refreshSteps.push({type:'BEGIN_TURN_AFTER_END',playerId:nextPlayerId,previousPlayerId:ap,turnNumber:state.turnNumber});
     resumeAfterSelection(state,{type:'SEQUENCE',steps:refreshSteps});
     return state;

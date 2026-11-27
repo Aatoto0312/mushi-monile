@@ -67,9 +67,10 @@
     var foodHp = foodChanges ? global.snapshotFoodAttachmentHp(state) : [];
     var moved = prepared.map(function (entry) {
       var move = entry.move;
-      return moveCard(state, move.instanceId, move.from, move.to, { playerId: move.playerId || entry.holder.playerId, faceDown: move.faceDown, runtimeFlags:move.runtimeFlags, deferEntryEffects: true, deferFoodHp: true });
+      return moveCard(state, move.instanceId, move.from, move.to, { playerId: move.playerId || entry.holder.playerId, faceDown: move.faceDown, runtimeFlags:move.runtimeFlags, deferEntryEffects: true, deferFoodHp: true, deferFamilyHp: true });
     });
     if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);
+    if (prepared.some(function(entry){return entry.move.from === ZONES.FIELD || entry.move.to === ZONES.FIELD;})) global.refreshFieldFamilyGuards(state);
     // Exchanges must finish moving both cards before entry candidates are read.
     prepared.forEach(function(entry, index) {
       if (entry.move.from !== ZONES.FIELD && entry.move.to === ZONES.FIELD && global.resolveFieldEntryEffects) {
@@ -235,6 +236,7 @@
       // 一時的な statModifier を全消去 (場を離れたら消える)
       pruneStatModifiers(state, card, true);
       if (card.runtimeFlags) {
+        delete card.runtimeFlags.fieldFamilyHp;
         delete card.runtimeFlags.receivedFirstSpellStat;
         if(card.runtimeFlags.linkedConcealment){delete card.runtimeFlags.linkedConcealment;card.faceDown=false;}
         delete card.runtimeFlags.faceDownDiscardOnDestruction;
@@ -288,6 +290,7 @@
 
     toArr.push(card);
     if (fromZone===ZONES.FIELD && global.refreshLinkedConcealments) global.refreshLinkedConcealments(state);
+    if (!opts.deferFamilyHp && (fromZone === ZONES.FIELD || toZone === ZONES.FIELD)) global.refreshFieldFamilyGuards(state);
     if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);
     if (global.requestSpearHostRevalidation && (fromZone === ZONES.FIELD ||
         (fromZone === ZONES.FOOD && global.suppliesFoodTraitAura(card)))) {

@@ -93,6 +93,33 @@
 
   // 有効な AP 修飾を合算した総AP量を返す。
   // baseAp は通常、技の baseAp。攻撃のたびに再計算される。
+  function activeFieldFamilyGuard(state, host) {
+    var def = global.getCardDefinition(host.cardId);
+    var rule = def && def.fieldFamilyGuard;
+    if (!rule || host.zone !== 'FIELD' || host.faceDown || global.areInsectKeywordSkillsSuppressed(state,host)) return null;
+    return state.player(host.controllerId || host.ownerId).field.some(function(ally) {
+      var allyDef = !ally.faceDown && global.getCardDefinition(ally.cardId);
+      return allyDef && allyDef.type === 'INSECT' && allyDef.tags.includes(rule.family);
+    }) ? rule : null;
+  }
+
+  function refreshFieldFamilyGuards(state) {
+    var lethal = [];
+    state.playerOrder.forEach(function(pid) {
+      state.player(pid).field.forEach(function(host) {
+        var def = global.getCardDefinition(host.cardId);
+        if (!def || !def.fieldFamilyGuard || host.faceDown) return;
+        var rule = activeFieldFamilyGuard(state,host);
+        var bonus = rule ? rule.amount : 0;
+        var previous = host.runtimeFlags.fieldFamilyHp || 0;
+        host.runtimeFlags.fieldFamilyHp = bonus;
+        host.currentHp += bonus - previous;
+        if (bonus < previous && host.currentHp <= 0) lethal.push(host);
+      });
+    });
+    global.queueConditionalHpChecks(state,lethal);
+  }
+
   function attachmentStatAmount(state, host, effect) {
     if (state && effect.foodThreshold &&
         state.player(host.controllerId || host.ownerId).food.length >= effect.foodThreshold.minimum) {
@@ -167,7 +194,8 @@
         }) ? rule.bonus : 0);
       }
     }
-    var total = (baseAp || 0) + getStatModifierTotal(state, instance, 'AP', skill) + getContinuousStatTotal(state,instance,'AP');
+    var guard = activeFieldFamilyGuard(state,instance);
+    var total = (guard ? guard.amount : 0) + (baseAp || 0) + getStatModifierTotal(state, instance, 'AP', skill) + getContinuousStatTotal(state,instance,'AP');
     var attachments = instance.attachments || [];
     var hostDefinition=global.getCardDefinition?global.getCardDefinition(instance.cardId):null;
     var attachmentMultiplier=hostDefinition&&hostDefinition.attachmentStatMultiplier||1;
@@ -189,7 +217,7 @@
   function calculateMaxHp(instance, state) {
     var base = instance.baseHp != null ? instance.baseHp : 0;
     var hpBonus = (instance.modifiers && instance.modifiers.hpBonus) || 0;
-    var sum = base + hpBonus + (state ? getStatModifierTotal(state, instance, 'HP') + getContinuousStatTotal(state,instance,'HP') : 0);
+    var sum = base + hpBonus + (instance.runtimeFlags && instance.runtimeFlags.fieldFamilyHp || 0) + (state ? getStatModifierTotal(state, instance, 'HP') + getContinuousStatTotal(state,instance,'HP') : 0);
     // 紐付く強化カードの HP 修飾
     var attachments = instance.attachments || [];
     var hostDefinition=global.getCardDefinition?global.getCardDefinition(instance.cardId):null;
@@ -276,6 +304,8 @@
     }
   }
 
+  global.activeFieldFamilyGuard = activeFieldFamilyGuard;
+  global.refreshFieldFamilyGuards = refreshFieldFamilyGuards;
   global.attachmentStatAmount = attachmentStatAmount;
   global.snapshotFoodAttachmentHp = snapshotFoodAttachmentHp;
   global.refreshFoodAttachmentHp = refreshFoodAttachmentHp;

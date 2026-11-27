@@ -129,3 +129,60 @@ test('SET5-052 may attach to temporarily green host and is discarded when green 
   assert.equal(mirror.zone,'DISCARD');
   assert.equal(host.currentHp,host.baseHp);
 });
+
+test('SET6-014 groups all active larval guards and loses its bonus lethally when the last cicada leaves', () => {
+  const {r,c,s,put} = fixture();
+  const first=put('P1','set6_014','HAND'), second=put('P1','set6_014','HAND');
+  const cicada=put('P1','higurashi','HAND');
+  put('P2','set1_003','FIELD');
+  c.summonInsect(s,'P1',first.instanceId);
+  assert.equal(first.currentHp,200);
+  c.summonInsect(s,'P1',cicada.instanceId);
+  c.summonInsect(s,'P1',second.instanceId);
+  assert.equal(first.currentHp,300);
+  assert.equal(second.currentHp,300);
+  assert.equal(c.getEffectiveAP(s,first,200),300);
+  s.activePlayerId='P2';
+  const agent=cpu(c,'P2'), action=agent.decideMainPhaseAction(s);
+  assert.ok([first.instanceId,second.instanceId].includes(action.targetInstanceId));
+  const {view}=prepareView(r,s,'P2');
+  const targets=new Set(view.actions.filter(x=>x.kind==='ATTACK').map(x=>x.targetRef));
+  assert.deepEqual(targets,new Set(view.players.P1.field.filter(x=>x.cardId==='set6_014').map(x=>x.ref)));
+  first.currentHp=100;
+  const restored=r.restore(s);
+  const territory=restored.player('P1').territory.length;
+  c.destroyInsect(restored,cicada.instanceId,'EFFECT',null,null,{skipTerritoryDraw:true});
+  assert.equal(c.findAnywhere(restored,first.instanceId).zone,'DISCARD');
+  assert.equal(c.findAnywhere(restored,second.instanceId).instance.currentHp,200);
+  assert.equal(restored.player('P1').territory.length,territory);
+  assert.equal(restored.pendingEffect,null);
+});
+
+test('SET6-014 rechecks family visibility and survives simultaneous replacement of its support', () => {
+  const {c,s,put}=fixture();
+  const a=put('P1','set6_014','HAND'), cicada=put('P1','higurashi','FIELD');
+  const replacement=put('P1','set1_052','HAND'), hide=put('P1','set3_053','HAND');
+  c.summonInsect(s,'P1',a.instanceId);
+  a.currentHp=100;
+  c.batchMoveCards(s,[{instanceId:cicada.instanceId,from:'FIELD',to:'HAND'},{instanceId:replacement.instanceId,from:'HAND',to:'FIELD'}]);
+  assert.equal(a.currentHp,100);
+  c.useSpell(s,'P1',hide.instanceId,replacement.instanceId);
+  assert.equal(a.zone,'DISCARD');
+  assert.equal(replacement.faceDown,true);
+  assert.equal(s.pendingEffect,null);
+});
+
+test('Suppression removes one larval bonus per host and retains each host damage', () => {
+  const {c,s,put}=fixture();
+  const a=put('P2','set6_014','HAND'), b=put('P2','set6_014','HAND');
+  const suppress=put('P1','set8_063','HAND');
+  put('P2','higurashi','FIELD');
+  s.activePlayerId='P2';
+  c.summonInsect(s,'P2',a.instanceId);
+  c.summonInsect(s,'P2',b.instanceId);
+  a.currentHp=110;b.currentHp=170;
+  s.activePlayerId='P1';
+  c.useSpell(s,'P1',suppress.instanceId);
+  assert.deepEqual([a.currentHp,b.currentHp],[10,70]);
+  assert.equal(c.getEffectiveAP(s,a,200),200);
+});
