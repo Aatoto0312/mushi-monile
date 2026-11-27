@@ -338,6 +338,14 @@
       continueTerritoryDestructionCost(state, continuation);
       return;
     }
+    if (continuation.type === 'CHECK_CONDITIONAL_HP') {
+      var target = findAnywhere(state,continuation.instanceId);
+      if (target && target.zone === ZONES.FIELD && target.instance.currentHp <= 0 &&
+          (target.instance.runtimeFlags.fieldEntrySerial || 0) === continuation.entrySerial) {
+        destroyInsect(state,target.instance.instanceId,'EFFECT',null,null,{skipTerritoryDraw:true});
+      }
+      return;
+    }
     if(continuation.type==='REVALIDATE_SPEAR_HOSTS'){revalidateSpearHosts(state);return;}
     if(continuation.type==='REVEAL_UNTIL_INSECT'){
       var deck=state.player(continuation.playerId).deck,limit=deck.length;
@@ -1661,6 +1669,7 @@
         holder.instance.runtimeFlags = holder.instance.runtimeFlags || {};
         holder.instance.runtimeFlags.colorOverride = value;
         holder.instance.runtimeFlags.colorOverrideUntil = 'UNTIL_END_OF_TURN';
+        global.requestSpearHostRevalidation(state);
       }
     } else if(continuation.type==='SET_OWN_FOOD_COLOR'){
       if(value!=='DECLINE'){state.player(continuation.playerId).food.forEach(function(food){if(!food.faceDown){food.runtimeFlags=food.runtimeFlags||{};food.runtimeFlags.colorOverride=value;food.runtimeFlags.colorOverrideUntilTurn=continuation.endTurn;}});}
@@ -2138,7 +2147,7 @@
       var transferred=findAttachment(state,c.attachmentInstanceId),copySource=findAttachment(state,ids[0]);
       if(!transferred||!copySource||copySource.playerId!==pending.playerId||copySource.instance.instanceId===transferred.instance.instanceId)throw new Error('コピー元の強化カードが不正です');
       var transferCopyMax=calculateMaxHp(transferred.host,state);
-      setCopiedEnhancementSource(transferred.instance,copySource.instance);
+      setCopiedEnhancementSource(state,transferred.instance,copySource.instance);
       preserveDamageAfterMaxHpChange(state,transferred.host,transferCopyMax);
       return transferred.instance;
     }
@@ -3260,7 +3269,8 @@
       state.player(playerId).field.slice().forEach(function(host) {
         (host.attachments || []).slice().forEach(function(attachment) {
           var def = getCardDefinition(attachment.cardId);
-          if (!def || !def.requiresEffectlessHostSkills || matchesAttachmentHostDefinition(state,def,host)) return;
+          if (!def || !(def.requiresEffectlessHostSkills || def.attachmentHostColor && !host.faceDown) ||
+              matchesAttachmentHostDefinition(state,def,host)) return;
           var holder = findAttachment(state, attachment.instanceId);
           if (holder) destroyAttachedEnhancement(state, holder);
         });
@@ -3346,10 +3356,11 @@
     var limit=activeAttachmentLimit(state,host);return limit==null||(host.attachments||[]).length<limit;
   }
 
-  function setCopiedEnhancementSource(copy,source){
+  function setCopiedEnhancementSource(state,copy,source){
+    var sourceHost=findAttachment(state,source.instanceId).host;
     var copiedDef=getCardDefinition(source.cardId);copy.runtimeFlags=copy.runtimeFlags||{};
     copy.runtimeFlags.copiedEnhancementSourceId=source.instanceId;
-    copy.runtimeFlags.copiedStatEffects=(copiedDef.enhancementEffects||[]).filter(function(effect){return effect.type==='STAT_MODIFIER'&&(effect.stat==='AP'||effect.stat==='HP');}).map(function(effect){return {stat:effect.stat,amount:effect.amount||0};});
+    copy.runtimeFlags.copiedStatEffects=(copiedDef.enhancementEffects||[]).filter(function(effect){return effect.type==='STAT_MODIFIER'&&(effect.stat==='AP'||effect.stat==='HP');}).map(function(effect){return {stat:effect.stat,amount:attachmentStatAmount(state,sourceHost,effect)};});
   }
 
   function getEntryAttachmentCandidates(state,playerId,host,effect){
@@ -3401,7 +3412,7 @@
     attachment.controllerId=playerId;
     attachment.faceDown=false;
     attachment.zone=ZONES.FIELD;host.attachments=host.attachments||[];host.attachments.push(attachment);
-    if(options.copySource)setCopiedEnhancementSource(attachment,options.copySource);
+    if(options.copySource)setCopiedEnhancementSource(state,attachment,options.copySource);
     preserveDamageAfterMaxHpChange(state,host,oldMax);
     resolveAttachmentEntryEffects(state,playerId,attachment,options.afterResolution);
     return attachment;
@@ -3595,7 +3606,7 @@
     var previousMaxHp = calculateMaxHp(target, state);
     target.attachments.push(held);
     if(copyEffect){
-      setCopiedEnhancementSource(held,copiedSource.instance);
+      setCopiedEnhancementSource(state,held,copiedSource.instance);
     }
     (def.enhancementEffects || []).forEach(function(effect) {
       if (effect.type === 'DESTROY_ATTACHMENT_AFTER_TURNS') {
@@ -3998,6 +4009,7 @@
       attacker.runtimeFlags = attacker.runtimeFlags || {};
       attacker.runtimeFlags.colorOverride = getEffectiveColor(colorSource);
       attacker.runtimeFlags.colorOverrideUntil = 'UNTIL_END_OF_TURN';
+        global.requestSpearHostRevalidation(state);
     }
     if (skill.additionalCost && skill.additionalCost.length > 0) {
       var foodCost=(skill.additionalCost||[]).find(function(cost){return cost.type==='SACRIFICE_OWN_FOOD';});
@@ -4155,6 +4167,7 @@
           }
           if(effect.type==='SET_ATTACK_TARGET_COLOR_UNTIL_END_TURN'&&targetType==='INSECT'&&defender.zone===ZONES.FIELD){
             defender.runtimeFlags=defender.runtimeFlags||{};defender.runtimeFlags.colorOverride=effect.color;defender.runtimeFlags.colorOverrideUntil='UNTIL_END_OF_TURN';
+        global.requestSpearHostRevalidation(state);
           }
           if(effect.type==='TAX_OPPONENT_CARD_TYPE_AFTER_ATTACK'){
             var attackTaxPlayer=state.player(opponentId);attackTaxPlayer.runtimeCostModifiers=attackTaxPlayer.runtimeCostModifiers||[];
@@ -4174,6 +4187,7 @@
           if (effect.type === 'CHOOSE_COLOR_FOR_ALL_OPPONENT_FIELD' && targetType === 'INSECT') {
             if ([Attributes.RED,Attributes.BLUE,Attributes.GREEN].indexOf(attackOptions.chosenColor)===-1) throw new Error('赤・青・緑から色を選択してください');
             state.player(opponentId).field.forEach(function(card){card.runtimeFlags=card.runtimeFlags||{};card.runtimeFlags.colorOverride=attackOptions.chosenColor;card.runtimeFlags.colorOverrideUntil='UNTIL_END_OF_TURN';});
+        global.requestSpearHostRevalidation(state);
           }
           if (effect.type === 'TRANSFER_OWN_ATTACHMENT') {
             var transfer=findAttachment(state,attackOptions.attachmentInstanceId);
@@ -5276,6 +5290,7 @@ function endTurn(state) {
     // ターン番号更新に伴い、期限切れ statModifier を全場面で掃除
     var refreshSteps=[];
     allPlayers.forEach(function(pid){state.player(pid).field.forEach(function(card){refreshSteps.push({type:'END_TURN_REFRESH_STATS',instanceId:card.instanceId,fieldEntrySerial:card.runtimeFlags.fieldEntrySerial||0,previousTurn:state.turnNumber-1});});});
+    refreshSteps.push({type:'REVALIDATE_SPEAR_HOSTS'});
     refreshSteps.push({type:'BEGIN_TURN_AFTER_END',playerId:nextPlayerId,previousPlayerId:ap,turnNumber:state.turnNumber});
     resumeAfterSelection(state,{type:'SEQUENCE',steps:refreshSteps});
     return state;
@@ -5436,6 +5451,11 @@ function endTurn(state) {
   global.getEffectiveColor = getEffectiveColor;
   global.getShieldArmorFoodCandidates = getShieldArmorFoodCandidates;
   global.resolveOnDestroyedTriggers = resolveOnDestroyedTriggers;
+  global.queueConditionalHpChecks = function(state,cards) {
+    if (cards.length) resumeAfterSelection(state,{type:'SEQUENCE',steps:cards.map(function(card){
+      return {type:'CHECK_CONDITIONAL_HP',instanceId:card.instanceId,entrySerial:card.runtimeFlags.fieldEntrySerial || 0};
+    })});
+  };
   global.requestSpearHostRevalidation = function(state){resumeAfterSelection(state,{type:"REVALIDATE_SPEAR_HOSTS"});};
   global.resolveAttachmentDiscarded = resolveAttachmentDiscarded;
   global.resolveEffect = resolveEffect;

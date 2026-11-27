@@ -63,10 +63,13 @@
       if (!getPlayerZoneArray(state, move.playerId || holder.playerId, move.to)) { throw new Error('batchMoveCards: invalid destination'); }
       return { move: move, holder: holder };
     });
+    var foodChanges = prepared.some(function(entry){return entry.move.from === ZONES.FOOD || entry.move.to === ZONES.FOOD;});
+    var foodHp = foodChanges ? global.snapshotFoodAttachmentHp(state) : [];
     var moved = prepared.map(function (entry) {
       var move = entry.move;
-      return moveCard(state, move.instanceId, move.from, move.to, { playerId: move.playerId || entry.holder.playerId, faceDown: move.faceDown, runtimeFlags:move.runtimeFlags, deferEntryEffects: true });
+      return moveCard(state, move.instanceId, move.from, move.to, { playerId: move.playerId || entry.holder.playerId, faceDown: move.faceDown, runtimeFlags:move.runtimeFlags, deferEntryEffects: true, deferFoodHp: true });
     });
+    if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);
     // Exchanges must finish moving both cards before entry candidates are read.
     prepared.forEach(function(entry, index) {
       if (entry.move.from !== ZONES.FIELD && entry.move.to === ZONES.FIELD && global.resolveFieldEntryEffects) {
@@ -202,6 +205,7 @@
       throw new Error('moveCard: instance not in fromZone ' + instanceId + ' ' + fromZone);
     }
 
+    var foodHp = !opts.deferFoodHp && (fromZone === ZONES.FOOD || toZone === ZONES.FOOD) ? global.snapshotFoodAttachmentHp(state) : [];
     var card = fromArr.splice(idx, 1)[0];
     if(fromZone===ZONES.TERRITORY&&toZone!==ZONES.TERRITORY&&fromArr.length===0){
       var territoryGrant=state.player(sourcePlayerId).territoryTriggerGrant;
@@ -281,6 +285,7 @@
     }
 
     toArr.push(card);
+    if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);
     if (global.requestSpearHostRevalidation && (fromZone === ZONES.FIELD ||
         (fromZone === ZONES.FOOD && global.suppliesFoodTraitAura(card)))) {
       global.requestSpearHostRevalidation(state);

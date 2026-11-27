@@ -93,6 +93,41 @@
 
   // 有効な AP 修飾を合算した総AP量を返す。
   // baseAp は通常、技の baseAp。攻撃のたびに再計算される。
+  function attachmentStatAmount(state, host, effect) {
+    if (state && effect.foodThreshold &&
+        state.player(host.controllerId || host.ownerId).food.length >= effect.foodThreshold.minimum) {
+      return effect.foodThreshold.amount;
+    }
+    return effect.amount || 0;
+  }
+
+  // Track each live source independently. Copies use the amount sampled on attachment.
+  function snapshotFoodAttachmentHp(state) {
+    var snapshots = [];
+    state.playerOrder.forEach(function(pid) {
+      state.player(pid).field.forEach(function(host) {
+        (host.attachments || []).forEach(function(attachment) {
+          var def = global.getCardDefinition(attachment.cardId);
+          var effect = def && def.enhancementEffects.find(function(e){ return e.stat === 'HP' && e.foodThreshold; });
+          if (effect) snapshots.push({host:host, attachment:attachment, effect:effect, amount:attachmentStatAmount(state,host,effect)});
+        });
+      });
+    });
+    return snapshots;
+  }
+
+  function refreshFoodAttachmentHp(state, snapshots) {
+    var lethal = [];
+    snapshots.forEach(function(item) {
+      var host = item.host;
+      if (host.zone !== 'FIELD' || !host.attachments.includes(item.attachment)) return;
+      var difference = attachmentStatAmount(state,host,item.effect) - item.amount;
+      host.currentHp += difference * (global.getCardDefinition(host.cardId).attachmentStatMultiplier || 1);
+      if (difference < 0 && host.currentHp <= 0 && !lethal.includes(host)) lethal.push(host);
+    });
+    global.queueConditionalHpChecks(state,lethal);
+  }
+
   function getEffectiveAP(state, instance, baseAp, skill) {
     if (skill && skill.dynamicAp) {
       var rule = skill.dynamicAp;
@@ -141,7 +176,7 @@
       var effects = def && def.enhancementEffects ? def.enhancementEffects : [];
       for (var j = 0; j < effects.length; j++) {
         if (effects[j] && effects[j].stat === 'AP') {
-          total += (effects[j].amount || 0)*attachmentMultiplier;
+          total += attachmentStatAmount(state, instance, effects[j])*attachmentMultiplier;
         }
       }
       (attachments[i].runtimeFlags && attachments[i].runtimeFlags.copiedStatEffects || []).forEach(function(effect){if(effect.stat==='AP'){total+=(effect.amount||0)*attachmentMultiplier;}});
@@ -166,7 +201,7 @@
       for (var j = 0; j < def.enhancementEffects.length; j++) {
         var e = def.enhancementEffects[j];
         if (e && e.stat === 'HP') {
-          sum += (e.amount || 0)*attachmentMultiplier;
+          sum += attachmentStatAmount(state, instance, e)*attachmentMultiplier;
         }
       }
       (att.runtimeFlags && att.runtimeFlags.copiedStatEffects || []).forEach(function(effect){if(effect.stat==='HP'){sum+=(effect.amount||0)*attachmentMultiplier;}});
@@ -241,6 +276,9 @@
     }
   }
 
+  global.attachmentStatAmount = attachmentStatAmount;
+  global.snapshotFoodAttachmentHp = snapshotFoodAttachmentHp;
+  global.refreshFoodAttachmentHp = refreshFoodAttachmentHp;
   global.countVisibleDiscardCards = countVisibleDiscardCards;
   global.getStatModifierTotal = getStatModifierTotal;
   global.getEffectiveAP = getEffectiveAP;
