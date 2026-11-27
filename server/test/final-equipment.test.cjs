@@ -121,3 +121,32 @@ test('草薙の紅剣 permits four target hits over exactly two multi-target att
   assert.equal(state.battleEvents.filter(e=>e.type==='DAMAGE').length,4);
   assert.throws(()=>c.beginMultiTargetAttackSelection(state,host.instanceId,skill.id));
 });
+
+test('玉虫の色真似巻 uses two visible allies and copies the selected current color independently of later donor changes',()=>{
+  const {r,c,s,put}=game(), host=put('namitentou'), scroll=put('set8_054','HAND');
+  const enemy=put('kanabun','FIELD','P2'), hidden=put('kanabun');hidden.faceDown=true;
+  assert.equal(c.getEnhancementTargetCandidates(s,'P1',scroll.instanceId).length,0);
+  const donor=put('kanabun');donor.runtimeFlags.colorOverride='GREEN';
+  let next=act(r,s,'P1','ENHANCE',a=>a.label.includes('ナミテントウ'));
+  const {view,capabilities}=prepareView(r,next,'P1'), decision=view.decision;
+  assert.equal(decision.options.length,1);assert.equal(prepareView(r,next,'SPECTATOR').view.decision,null);
+  assert.throws(()=>c.resolveCardSelection(next,'P1',[enemy.instanceId],true));
+  next=applyCapability(r,next,capabilities,decision.actionId,[decision.options[0].ref]);
+  const equipped=next.player('P1').field[0];
+  assert.equal(c.getEffectiveColor(equipped),'GREEN');
+  c.moveCard(next,donor.instanceId,'FIELD','HAND',{playerId:'P1'});
+  assert.equal(c.getEffectiveColor(equipped),'GREEN');
+  assert.equal(next.player('P1').availableCost,10);
+});
+test('玉虫の色真似巻 CPU resolves or cancels stale private choice after JSON',()=>{
+  for(const stale of [false,true]){
+    const {r,c,s,put}=game(), host=put('namitentou'),donor=put('kanabun'), scroll=put('set8_054','HAND'),agent=cpu(r,'P1');
+    assert.ok(agent.executeAction(s,agent.decideMainPhaseAction(s)));
+    if(stale)c.moveCard(s,donor.instanceId,'FIELD','HAND',{playerId:'P1'});
+    const next=r.restore(s);
+    assert.ok(agent.executeAction(next,agent.getPendingAction(next)));
+    assert.equal(next.pendingEffect,null);
+    assert.equal(c.getEffectiveColor(next.player('P1').field[0]),stale?'RED':'BLUE');
+    assert.equal(next.player('P1').hand.some(x=>x.instanceId===scroll.instanceId),stale);
+  }
+});

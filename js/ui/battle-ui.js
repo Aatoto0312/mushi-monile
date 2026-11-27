@@ -1043,7 +1043,7 @@ BattleUI.prototype.renderPendingEffect = function (state) {
   BattleUI.prototype._syncAttachmentPicker = function (pending) {
     var picker=document.getElementById('attachment-picker');
     var attackCostStatus=global.getPendingAttackCostStatus&&global.getPendingAttackCostStatus(this.state);
-    var active=pending&&pending.type==='CARD_SELECTION'&&((pending.candidateZones||[]).indexOf('ATTACHMENT')!==-1||['ATTACH_DISCARD_TO_ATTACKED_HOST','FREE_CARD_AFTER_ATTACK','FREE_ENHANCEMENT_TARGET','ALTERNATIVE_SUMMON_COST','SUMMON_ATTACHED_FROM_HAND','REVIVE_ATTACHED_FROM_TERRITORY','DISCARD_FROM_OWN_ZONES'].indexOf(pending.selectionPurpose)!==-1)&&(!this.cpuMode||pending.playerId==='P1')&&(!attackCostStatus||attackCostStatus.canContinue);
+    var active=pending&&pending.type==='CARD_SELECTION'&&((pending.candidateZones||[]).indexOf('ATTACHMENT')!==-1||['ENHANCEMENT_ALLY_REFERENCE','ATTACH_DISCARD_TO_ATTACKED_HOST','FREE_CARD_AFTER_ATTACK','FREE_ENHANCEMENT_TARGET','ALTERNATIVE_SUMMON_COST','SUMMON_ATTACHED_FROM_HAND','REVIVE_ATTACHED_FROM_TERRITORY','DISCARD_FROM_OWN_ZONES'].indexOf(pending.selectionPurpose)!==-1)&&(!this.cpuMode||pending.playerId==='P1')&&(!attackCostStatus||attackCostStatus.canContinue);
     if(!active){if(picker){if(picker.open)picker.close();picker.innerHTML='';}return;}
     if(!picker){
       picker=document.createElement('dialog');picker.id='attachment-picker';picker.className='compact-dialog';

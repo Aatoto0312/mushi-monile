@@ -1719,7 +1719,7 @@
       var holder = findAnywhere(state, continuation.sourceInstanceId);
       if (value !== 'DECLINE' && holder && holder.zone === ZONES.FIELD) {
         holder.instance.runtimeFlags = holder.instance.runtimeFlags || {};
-        holder.instance.runtimeFlags.colorOverride = value;
+        setTemporaryColor(state,holder.instance,value);
         holder.instance.runtimeFlags.colorOverrideUntil = 'UNTIL_END_OF_TURN';
         global.requestSpearHostRevalidation(state);
       }
@@ -1920,6 +1920,10 @@
 
   function resolveSelectionContinuation(state, pending, ids) {
     var c = pending.continuation || {};
+    if(pending.selectionPurpose==='ENHANCEMENT_ALLY_REFERENCE'){
+      if(!getAllyReferenceCandidates(state,pending.playerId,c).some(function(card){return card.instanceId===ids[0];}))throw new Error('参照する虫が変化しました');
+      return useEnhancement(state,pending.playerId,c.sourceInstanceId,c.hostId,null,{referenceId:ids[0]});
+    }
     if(c.type==='POISON_MIST_DAMAGE'){
       if(ids.length!==1)throw new Error('毒霧爆弾の対象を1つ選んでください');
       var poisonTarget=findInZone(state,c.targetPlayerId,ZONES.FIELD,ids[0]);
@@ -3359,6 +3363,10 @@
       return {cancelKind:'CARD_USE',candidateIds:freeTargets,canContinue:!!(grant&&freeOptions.legal&&freeTargets.length)};
     }
     var source=findInZone(state,p.playerId,c.type==='REVIVE_TERRITORY_ENHANCEMENT'?ZONES.RESOLVING:ZONES.HAND,c.sourceInstanceId),def=source&&getCardDefinition(source.cardId);
+    if(p.selectionPurpose==='ENHANCEMENT_ALLY_REFERENCE'){
+      var donors=getAllyReferenceCandidates(state,p.playerId,c);
+      return {cancelKind:'CARD_USE',candidateIds:donors.map(function(card){return card.instanceId;}),canContinue:!!(donors.length&&def&&state.player(p.playerId).availableCost>=getEffectiveCardCost(state,p.playerId,def))};
+    }
     if(p.selectionPurpose==='ATTACH_DISCARD_TO_ATTACKED_HOST'&&c.type==='USE_SPELL'){
       var effect=def&&(def.cardEffects||[]).find(function(e){return e.type==='ATTACH_DISCARD_TO_ATTACKED_HOST';});
       var selection=effect&&getComplexSpellSelection(state,p.playerId,source.instanceId,effect),pairs=selection?(selection.allowedCombinations||[]).filter(function(pair){return pair.every(function(id){return p.options.indexOf(id)!==-1;});}):[];
@@ -3376,10 +3384,23 @@
   }
   global.getPendingBatchEnhancementStatus=getPendingBatchEnhancementStatus;
   global.cancelPendingBatchTerritoryEnhancement=cancelPendingBatchTerritoryEnhancement;
+  function requiresAllyReference(definition) {
+    return definition && (definition.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_SELECTED_ALLY_COLOR';});
+  }
+
+  function getAllyReferenceCandidates(state, playerId, c) {
+    var host=getEnhancementTargetCandidates(state,playerId,c.sourceInstanceId).find(function(card){return card.instanceId===c.hostId;});
+    if (!host || (host.runtimeFlags.fieldEntrySerial||0)!==c.hostEntry) return [];
+    return insectCards(state.player(playerId).field).filter(function(card){
+      return card!==host && c.donorEntries[card.instanceId]===(card.runtimeFlags.fieldEntrySerial||0);
+    });
+  }
+
   function getEnhancementTargetCandidates(state, playerId, sourceId) {
     var source = findInZone(state, playerId, ZONES.HAND, sourceId);
     var definition = source && getCardDefinition(source.cardId);
     if (!definition || definition.type !== CardTypes.ENHANCEMENT) { return []; }
+    if (requiresAllyReference(definition) && insectCards(state.player(playerId).field).length<2) return [];
     var trackedRevival=(definition.enhancementEffects||[]).some(function(effect){return effect.type==='REVIVE_TWO_TRACKED_INSECTS';});
     if(trackedRevival && isDiscardRevivalBlocked(state))return [];
     if(trackedRevival){var discardTargets=insectCards(state.player(playerId).discard);return discardTargets.length>=2?discardTargets:[];}
@@ -3415,6 +3436,7 @@
   }
 
   function isForcedAttachmentHostLegal(state,playerId,attachment,host){
+    if(requiresAllyReference(getCardDefinition(attachment.cardId))&&!findAttachment(state,attachment.instanceId))return false;
     if(!host||host.faceDown||!matchesAttachmentHostDefinition(state,getCardDefinition(attachment.cardId),host))return false;
     var hostDef=getCardDefinition(host.cardId);
     var limit=activeAttachmentLimit(state,host);return limit==null||(host.attachments||[]).length<limit;
@@ -3476,6 +3498,7 @@
     attachment.controllerId=playerId;
     attachment.faceDown=false;
     attachment.zone=ZONES.FIELD;host.attachments=host.attachments||[];host.attachments.push(attachment);
+    stampEquipmentColor(state,attachment);
     if(options.copySource)setCopiedEnhancementSource(state,attachment,options.copySource);
     preserveDamageAfterMaxHpChange(state,host,oldMax);
     resolveAttachmentEntryEffects(state,playerId,attachment,options.afterResolution);
@@ -3489,6 +3512,7 @@
     if(isCopy&&!availableSources.length)throw new Error('コピー元にできる強化カードがありません');
     var oldSourceMax=calculateMaxHp(holder.host,state),oldDestinationMax=calculateMaxHp(destination,state);
     holder.host.attachments.splice(holder.index,1);destination.attachments=destination.attachments||[];destination.attachments.push(holder.instance);
+    stampEquipmentColor(state,holder.instance);
     if(isCopy){holder.instance.runtimeFlags=holder.instance.runtimeFlags||{};delete holder.instance.runtimeFlags.copiedEnhancementSourceId;delete holder.instance.runtimeFlags.copiedStatEffects;}
     preserveDamageAfterMaxHpChange(state,holder.host,oldSourceMax,true);preserveDamageAfterMaxHpChange(state,destination,oldDestinationMax,true);
     if(isCopy){
@@ -3621,6 +3645,19 @@
       paymentOptions.push({value:'CANCEL',label:'支払いを取り消す'});
       state.pendingEffect={type:'CHOICE_SELECTION',playerId:playerId,controller:playerId,selectionPurpose:'ENHANCEMENT_FOOD_PAYMENT',options:paymentOptions,continuation:{type:'ENHANCEMENT_FOOD_PAYMENT_COUNT',sourceInstanceId:handInstanceId,targetInstanceId:targetInstanceId,chosenColor:chosenColor}};return {pending:true};
     }
+    var reference;
+    if (requiresAllyReference(def)) {
+      var donors=insectCards(player.field).filter(function(card){return card!==target;});
+      if (!enhancementOptions.referenceId) {
+        var entries={};
+        donors.forEach(function(card){entries[card.instanceId]=card.runtimeFlags.fieldEntrySerial||0;});
+        createCardSelection(state,{playerId:playerId,options:donors.map(function(card){return card.instanceId;}),exactSelections:1,candidateZones:[ZONES.FIELD],selectionPurpose:'ENHANCEMENT_ALLY_REFERENCE',
+          continuation:{type:'USE_ENHANCEMENT',sourceInstanceId:held.instanceId,hostId:target.instanceId,hostEntry:target.runtimeFlags.fieldEntrySerial||0,donorEntries:entries}});
+        return {pending:true};
+      }
+      reference=donors.find(function(card){return card.instanceId===enhancementOptions.referenceId;});
+      if (!reference) throw new Error('別の自分の虫を選んでください');
+    }
     var copyEffect=(def.enhancementEffects||[]).filter(function(effect){return effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';})[0];
     if(copyEffect&&!enhancementOptions.copySourceId){
       var copyCandidates=[];player.field.forEach(function(host){(host.attachments||[]).forEach(function(att){if(att.instanceId!==handInstanceId)copyCandidates.push(att);});});
@@ -3671,7 +3708,10 @@
     held.zone = ZONES.FIELD;
     if (!target.attachments) { target.attachments = []; }
     var previousMaxHp = calculateMaxHp(target, state);
+    if(reference)held.chosenColor=getEffectiveColor(reference);
     target.attachments.push(held);
+    stampEquipmentColor(state,held);
+
     if(copyEffect){
       setCopiedEnhancementSource(state,held,copiedSource.instance);
     }
@@ -4109,7 +4149,7 @@
       var colorSource = colorSources.find(function(card) { return card.instanceId === attackOptions.copyColorFrom; });
       if (!colorSource) { throw new Error('色を参照する虫が不正です'); }
       attacker.runtimeFlags = attacker.runtimeFlags || {};
-      attacker.runtimeFlags.colorOverride = getEffectiveColor(colorSource);
+      setTemporaryColor(state,attacker,getEffectiveColor(colorSource));
       revalidateSpearHosts(state);
       attacker.runtimeFlags.colorOverrideUntil = 'UNTIL_END_OF_TURN';
         global.requestSpearHostRevalidation(state);
@@ -4271,8 +4311,8 @@
             attacker.runtimeFlags.forceAttackTargetUntilTurn = state.turnNumber + 1;
           }
           if(effect.type==='SET_ATTACK_TARGET_COLOR_UNTIL_END_TURN'&&targetType==='INSECT'&&defender.zone===ZONES.FIELD){
-            defender.runtimeFlags=defender.runtimeFlags||{};defender.runtimeFlags.colorOverride=effect.color;defender.runtimeFlags.colorOverrideUntil='UNTIL_END_OF_TURN';
-        global.requestSpearHostRevalidation(state);
+            defender.runtimeFlags=defender.runtimeFlags||{};setTemporaryColor(state,defender,effect.color);defender.runtimeFlags.colorOverrideUntil='UNTIL_END_OF_TURN';
+            global.requestSpearHostRevalidation(state);
           }
           if(effect.type==='TAX_OPPONENT_CARD_TYPE_AFTER_ATTACK'){
             var attackTaxPlayer=state.player(opponentId);attackTaxPlayer.runtimeCostModifiers=attackTaxPlayer.runtimeCostModifiers||[];
@@ -4292,8 +4332,8 @@
           }
           if (effect.type === 'CHOOSE_COLOR_FOR_ALL_OPPONENT_FIELD' && targetType === 'INSECT') {
             if ([Attributes.RED,Attributes.BLUE,Attributes.GREEN].indexOf(attackOptions.chosenColor)===-1) throw new Error('赤・青・緑から色を選択してください');
-            state.player(opponentId).field.forEach(function(card){card.runtimeFlags=card.runtimeFlags||{};card.runtimeFlags.colorOverride=attackOptions.chosenColor;card.runtimeFlags.colorOverrideUntil='UNTIL_END_OF_TURN';});
-        global.requestSpearHostRevalidation(state);
+            state.player(opponentId).field.forEach(function(card){card.runtimeFlags=card.runtimeFlags||{};setTemporaryColor(state,card,attackOptions.chosenColor);card.runtimeFlags.colorOverrideUntil='UNTIL_END_OF_TURN';});
+            global.requestSpearHostRevalidation(state);
           }
           if (effect.type === 'TRANSFER_OWN_ATTACHMENT') {
             var transfer=findAttachment(state,attackOptions.attachmentInstanceId);
@@ -4570,6 +4610,22 @@
   // カード色を返す。強化カードの COLOR_OVERRIDE 効果を優先する。
   // 玉虫色の羽化等の色変更は attachment 経由で参照される。
   // COLOR_OVERRIDE が colors 配列を持つ場合、attachment.chosenColor を優先
+  function nextColorOrder(state) {
+    state.colorEffectOrder=(state.colorEffectOrder||0)+1;
+    return state.colorEffectOrder;
+  }
+
+  function stampEquipmentColor(state, attachment) {
+    if ((getCardDefinition(attachment.cardId).enhancementEffects||[]).some(function(effect){
+      return effect.type==='COLOR_OVERRIDE'||effect.type==='COPY_SELECTED_ALLY_COLOR';
+    })) attachment.runtimeFlags.colorOrder=nextColorOrder(state);
+  }
+
+  function setTemporaryColor(state,card,color){
+    card.runtimeFlags.colorOverride=color;
+    card.runtimeFlags.colorOrder=nextColorOrder(state);
+  }
+
   function getEffectiveColor(instance, state) {
     if (instance.zone === ZONES.FOOD && state) {
       for (var playerId of state.playerOrder) {
@@ -4580,28 +4636,15 @@
         }
       }
     }
-    if (instance.runtimeFlags && instance.runtimeFlags.colorOverride) { return instance.runtimeFlags.colorOverride; }
-    var attachments = instance.attachments || [];
-    for (var i = 0; i < attachments.length; i++) {
-      var att = attachments[i];
-      var attDef = global.getCardDefinition ? global.getCardDefinition(att.cardId) : null;
-      if (!attDef || !attDef.enhancementEffects) { continue; }
-      for (var j = 0; j < attDef.enhancementEffects.length; j++) {
-        var e = attDef.enhancementEffects[j];
-        if (e && e.type === 'COLOR_OVERRIDE') {
-          // インスタンスに保存された chosenColor を最優先
-          if (att.chosenColor) {
-            return att.chosenColor;
-          }
-          // 互換性: 単一 color 指定の場合
-          if (e.color) {
-            return e.color;
-          }
-        }
-      }
-    }
-    var def = global.getCardDefinition(instance.cardId);
-    return def ? def.color : Attributes.COLORLESS;
+    var flags=instance.runtimeFlags||{}, color=flags.colorOverride, order=color?(flags.colorOrder||0):-1;
+    (instance.attachments||[]).forEach(function(att){
+      var definition=getCardDefinition(att.cardId);
+      var effect=definition&&(definition.enhancementEffects||[]).find(function(e){return e.type==='COLOR_OVERRIDE'||e.type==='COPY_SELECTED_ALLY_COLOR';});
+      var value=effect&&(att.chosenColor||effect.color),priority=att.runtimeFlags&&att.runtimeFlags.colorOrder||0;
+      if(value && priority>order){color=value;order=priority;}
+    });
+    var def=getCardDefinition(instance.cardId);
+    return color || (def ? def.color : Attributes.COLORLESS);
   }
 
   // 追加コスト支払い (共食い等)
