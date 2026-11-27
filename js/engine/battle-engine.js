@@ -370,6 +370,14 @@
       return;
     }
     if(continuation.type==='FREE_CARD_USE'){beginFreeCardUse(state,continuation);return;}
+    if (continuation.type === 'CHOOSE_LINKED_HIDDEN_INSECT') {
+      var targetPlayer = continuation.targetPlayerId;
+      var options = insectCards(state.player(targetPlayer).field);
+      if (options.length) createCardSelection(state,{playerId:continuation.playerId,
+        options:options.map(function (card) { return card.instanceId; }),exactSelections:1,candidateZones:[ZONES.FIELD],
+        selectionPurpose:'LINKED_HIDDEN_INSECT',continuation:continuation});
+      return;
+    }
     if (continuation.type === 'HALVE_FIELDS') {
       var players = continuation.players.slice();
       if (players.length) {
@@ -1893,6 +1901,7 @@
       if(c.operation!=='RETURN')throw new Error('強化操作が不正です');
       var priorTargetMax=calculateMaxHp(selectedTargetAttachment.host,state),returnedTargetAttachment=selectedTargetAttachment.instance;
       selectedTargetAttachment.host.attachments.splice(selectedTargetAttachment.index,1);
+      refreshLinkedConcealments(state);
       returnedTargetAttachment.zone=ZONES.HAND;returnedTargetAttachment.controllerId=returnedTargetAttachment.ownerId;returnedTargetAttachment.faceDown=false;
       state.player(returnedTargetAttachment.ownerId).hand.push(returnedTargetAttachment);
       preserveDamageAfterMaxHpChange(state,selectedTargetAttachment.host,priorTargetMax);
@@ -2074,6 +2083,15 @@
       var target=findInZone(state,c.targetPlayerId,ZONES.FIELD,ids[0]);
       if (!target || target.faceDown) { throw new Error('表向きの相手虫を選んでください'); }
       applyDamage(state,sourceHolder&&sourceHolder.instance,target,c.amount,'EFFECT',c.sourceInstanceId,target.instanceId,{sourceControllerId:pending.playerId,suppressTerritoryDraw:!!c.suppressTerritoryDraw,effectId:'ENTRY_DAMAGE',multiplier:1,apVal:c.amount});
+      return ids;
+    }
+    if (c.type === 'CHOOSE_LINKED_HIDDEN_INSECT') {
+      var hidden = findInZone(state,c.targetPlayerId,ZONES.FIELD,ids[0]);
+      if (!hidden || hidden.faceDown) throw new Error('表向きの虫を選んでください');
+      hidden.faceDown=true;
+      hidden.runtimeFlags.linkedConcealment = {sourceId:c.sourceId,sourceSerial:c.sourceSerial,
+        equipment:!!c.equipment,expiresFor:c.expiresFor};
+      refreshLinkedConcealments(state);
       return ids;
     }
     if (c.type === 'HALVE_FIELDS') {
@@ -2981,7 +2999,7 @@
         var destroyedAttachment=findAttachment(state,chosenIds[0]);
         if(!destroyedAttachment||destroyedAttachment.playerId!==state.opponentOf(playerId)) throw new Error('相手の強化カードを選択してください');
         var oldHostHp = calculateMaxHp(destroyedAttachment.host, state);
-        destroyedAttachment.host.attachments.splice(destroyedAttachment.index,1); destroyedAttachment.instance.zone=ZONES.DISCARD; state.player(destroyedAttachment.instance.ownerId).discard.push(destroyedAttachment.instance);
+        destroyedAttachment.host.attachments.splice(destroyedAttachment.index,1); refreshLinkedConcealments(state); destroyedAttachment.instance.zone=ZONES.DISCARD; state.player(destroyedAttachment.instance.ownerId).discard.push(destroyedAttachment.instance);
         preserveDamageAfterMaxHpChange(state, destroyedAttachment.host, oldHostHp);
       }
     });
@@ -3634,6 +3652,10 @@
     if(discardSummons)target.runtimeFlags.suppressKeywordSkills=true;
     if (summons||discardSummons) { resolveFieldEntryEffects(state, target.instanceId); }
     emitBattleEvent(state,'ENHANCEMENT_USED',{sourceInstanceId:held.instanceId,targetInstanceId:target.instanceId,playerId:playerId});
+    if (enhancementCost > 0 && (def.enhancementEffects || []).some(function (effect) { return effect.type === 'HIDE_ENEMY_ON_PAID_ATTACHMENT'; })) {
+      resumeAfterSelection(state,{type:'CHOOSE_LINKED_HIDDEN_INSECT',playerId:playerId,
+        targetPlayerId:state.opponentOf(playerId),sourceId:held.instanceId,equipment:true});
+    }
     resumeAfterSelection(state,{type:'BATCH_ATTACHMENT_ENTRY',playerId:playerId,attachmentInstanceId:held.instanceId});
 
     log(state, state.turnNumber, playerId + ' は ' + def.name + ' を ' + getCardDefinition(target.cardId).name + ' に装着した' + (chosenColor ? '(' + chosenColor + ')' : ''));
@@ -4362,6 +4384,10 @@
       if (effect.type === 'DOUBLE_INTRINSIC_STATS_AFTER_ATTACK') {
         resumeAfterSelection(state, {type: 'DOUBLE_INTRINSIC_STATS', sourceInstanceId: attacker.instanceId,
           fieldEntrySerial: attackerFieldEntrySerial, skillId: skill.id, printedAp: skill.baseAp});
+      }
+      if (effect.type === 'HIDE_OWN_INSECT_AFTER_ATTACK') {
+        resumeAfterSelection(state,{type:'CHOOSE_LINKED_HIDDEN_INSECT',playerId:ap,targetPlayerId:ap,
+          sourceId:attacker.instanceId,sourceSerial:attackerFieldEntrySerial,expiresFor:opponentId});
       }
       if(effect.type==='GROW_AFTER_ATTACK'){
         resumeAfterSelection(state,{type:'GROW_ATTACK_SOURCE',sourceInstanceId:attacker.instanceId,fieldEntrySerial:attackerFieldEntrySerial,amount:effect.amount,stats:effect.stats});
@@ -5238,7 +5264,22 @@
     if (!deferRevalidation) global.requestSpearHostRevalidation(state);
   }
 
+  function refreshLinkedConcealments(state, endingPlayer) {
+    state.playerOrder.forEach(function (pid) {
+      state.player(pid).field.forEach(function (card) {
+        var link=card.runtimeFlags && card.runtimeFlags.linkedConcealment;
+        if (!link) return;
+        var source=link.equipment ? findAttachment(state,link.sourceId) : findAnywhere(state,link.sourceId);
+        var present=source && (link.equipment || (source.zone===ZONES.FIELD &&
+          (source.instance.runtimeFlags.fieldEntrySerial||0)===link.sourceSerial));
+        if (card.faceDown && present && !(endingPlayer && endingPlayer===link.expiresFor)) return;
+        delete card.runtimeFlags.linkedConcealment;
+        if(card.faceDown){card.faceDown=false;emitBattleEvent(state,'TURN_FACE_UP',{targetInstanceId:card.instanceId,playerId:pid});}
+      });
+    });
+  }
   function resolveAttachmentDiscarded(state, attachment) {
+    refreshLinkedConcealments(state);
     var def=getCardDefinition(attachment.cardId);
     var trackedEffect=def&&(def.enhancementEffects||[]).filter(function(effect){return effect.type==='REVIVE_TWO_TRACKED_INSECTS'&&effect.destroyTrackedWhenAttachmentDestroyed;})[0];
     var trackedIds=attachment.runtimeFlags&&attachment.runtimeFlags.trackedInsectInstanceIds;
@@ -5280,6 +5321,7 @@ function endTurn(state) {
   function finishEndTurn(state, continuation) {
     if(state.activePlayerId!==continuation.playerId||state.turnNumber!==continuation.turnNumber)throw new Error('ターン終了の継続状態が不正です');
     var ap=continuation.playerId,player=state.player(ap);
+    refreshLinkedConcealments(state,ap);
     // 全プレイヤーの場のダメージを回復
     state.playerOrder.forEach(function (pid) {
       healFieldDamage(state, state.player(pid));
@@ -5462,6 +5504,7 @@ function endTurn(state) {
   global.createCardSelection = createCardSelection;
   global.getComplexSpellSelection = getComplexSpellSelection;
   global.getEnhancementTargetCandidates = getEnhancementTargetCandidates;
+  global.refreshLinkedConcealments = refreshLinkedConcealments;
   global.resolveChoiceSelection = resolveChoiceSelection;
   global.resolveFoodPlacementEffect = resolveFoodPlacementEffect;
   global.resolveFieldEntryEffects = resolveFieldEntryEffects;

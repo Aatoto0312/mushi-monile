@@ -244,4 +244,30 @@ for(const count of [0,1,3])r.test('半死の道連れ choice order, hidden cards
   while(s.pendingEffect){const player=s.pendingEffect.playerId;const cpu=new CpuAgent(player,{rng:()=>0});r.assert(cpu.executeAction(s,cpu.getPendingAction(s)));}
   r.assertEqual(findAnywhere(s,spell.instanceId).zone,'DISCARD');
 });
+for (const mode of ['self','other','expiry']) r.test('神隠し linked concealed field card: '+mode,()=>{
+  let s=h.newGame({rng:()=>0});h.toMainPhase(s);s.turnNumber=3;
+  const host=h.putInsectOnField(s,'P1','set8_031'),ally=h.putInsectOnField(s,'P1','namitentou');
+  const enemy=h.putInsectOnField(s,'P2','kabutomushi',{hp:9000});
+  const skill=getCardDefinition('set8_031').skills[1];performAttack(s,host.instanceId,enemy.instanceId,'INSECT',skill.id);
+  r.assertEqual(s.pendingEffect.exactSelections,1);
+  const chosen=mode==='self'?host:ally;
+  resolveCardSelection(s,'P1',[chosen.instanceId],true);
+  s=Object.assign(new GameState(),JSON.parse(JSON.stringify(s)));r.assert(findAnywhere(s,chosen.instanceId).instance.faceDown);
+  if(mode==='expiry'){endTurn(s);r.assert(findAnywhere(s,chosen.instanceId).instance.faceDown);s.phase=Phases.MAIN_PHASE;endTurn(s);}
+  else moveCard(s,host.instanceId,'FIELD','HAND',{playerId:'P1'});
+  r.assert(!findAnywhere(s,chosen.instanceId).instance.faceDown);
+});
+for(const paid of [true,false]) r.test('鬼蜻蜓の簪 paid/freely used and host departure: '+paid,()=>{
+  let s=h.newGame({rng:()=>0});h.toMainPhase(s);s.turnNumber=3;
+  const host=h.putInsectOnField(s,'P1','kabutomushi'),enemy=h.putInsectOnField(s,'P2','namitentou');
+  const pin=h.addToHandRaw(s,'P1',getCardDefinition('set8_047'));
+  s.player('P1').availableCost=10;
+  if(!paid)s.freeCardUse={playerId:'P1',sourceInstanceId:pin.instanceId,cardId:pin.cardId};
+  useEnhancement(s,'P1',pin.instanceId,host.instanceId);
+  if(!paid){r.assert(!s.pendingEffect);r.assert(!enemy.faceDown);return;}
+  const cpu=new CpuAgent('P1',{rng:()=>0});r.assert(cpu.executeAction(s,cpu.getPendingAction(s)));
+  r.assert(enemy.faceDown);s=Object.assign(new GameState(),JSON.parse(JSON.stringify(s)));
+  moveCard(s,host.instanceId,'FIELD','HAND',{playerId:'P1'});
+  r.assert(!findAnywhere(s,enemy.instanceId).instance.faceDown);
+});
 module.exports=r;if(require.main===module)r.runAll().then(x=>{if(x.failed)process.exitCode=1;});

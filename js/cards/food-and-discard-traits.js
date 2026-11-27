@@ -56,6 +56,21 @@
   larva.implementationStatus = root.CardStatus.PLAYABLE;
   root.cardRegistry.register(larva);
 
+  var katydid = new root.CardDefinition(JSON.parse(JSON.stringify(catalog.find(function (r) {return r.id==='set8_031';}))));
+  katydid.skills.forEach(function (skill,i) {
+    Object.assign(skill,{id:katydid.id+'_skill_'+(i+1),timing:'ATTACK',additionalCost:[],effects:[]});
+  });
+  katydid.skills[1].usageLimit='ONCE_PER_FIELD_STAY';
+  katydid.skills[1].effects=[{type:'HIDE_OWN_INSECT_AFTER_ATTACK'}];
+  katydid.implementationStatus=root.CardStatus.PLAYABLE;
+  root.cardRegistry.register(katydid);
+  var pin = new root.CardDefinition(JSON.parse(JSON.stringify(catalog.find(function (r) {return r.id==='set8_047';}))));
+  pin.enhancementEffects[0].type='HIDE_ENEMY_ON_PAID_ATTACHMENT';
+  pin.rulingStatus='PROVISIONAL';
+  pin.implementationNotes='「コストを支払い」は実支払額が正のとき。付け替えは場を離れないため対象との対応を保持する。';
+  pin.implementationStatus=root.CardStatus.PLAYABLE;
+  root.cardRegistry.register(pin);
+
   var longhorn = new root.CardDefinition(JSON.parse(JSON.stringify(catalog.find(function (row) {
     return row.id === 'set7_032';
   }))));

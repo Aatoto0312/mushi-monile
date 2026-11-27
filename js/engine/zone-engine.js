@@ -236,6 +236,7 @@
       pruneStatModifiers(state, card, true);
       if (card.runtimeFlags) {
         delete card.runtimeFlags.receivedFirstSpellStat;
+        if(card.runtimeFlags.linkedConcealment){delete card.runtimeFlags.linkedConcealment;card.faceDown=false;}
         delete card.runtimeFlags.unhealableDamage;
         delete card.runtimeFlags.damageDoesNotHeal;
         delete card.runtimeFlags.destroyOnAttackTurn;
@@ -285,6 +286,7 @@
     }
 
     toArr.push(card);
+    if (fromZone===ZONES.FIELD && global.refreshLinkedConcealments) global.refreshLinkedConcealments(state);
     if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);
     if (global.requestSpearHostRevalidation && (fromZone === ZONES.FIELD ||
         (fromZone === ZONES.FOOD && global.suppliesFoodTraitAura(card)))) {
