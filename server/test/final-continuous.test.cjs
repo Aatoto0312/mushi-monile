@@ -57,3 +57,25 @@ test('SET8-033 discounts before entry and changes both food zones while active',
   c.moveCard(s,a.instanceId,'FIELD','DISCARD');
   assert.equal(cost(),3);
 });
+
+test('SET8-034 doubles the first stat-changing spell per stay, across turns and JSON restore', () => {
+  const {r,c,s,put} = fixture();
+  const a = put('P1','set8_034','FIELD'), b = put('P1','set8_034','FIELD');
+  const protection = put('P1','set4_061','HAND'), gold = put('P1','set2_054','HAND');
+  const swarm = put('P1','batta_no_kyousou','HAND'), hp = put('P1','set8_064','HAND');
+  c.useSpell(s,'P1',protection.instanceId,a.instanceId);
+  c.useSpell(s,'P1',gold.instanceId,a.instanceId);
+  assert.equal(c.getEffectiveAP(s,a,300),1300);
+  const restored = r.restore(s);
+  restored.turnNumber += 2;
+  restored.player('P1').availableCost = 12;
+  c.useSpell(restored,'P1',swarm.instanceId);
+  const field = restored.player('P1').field;
+  assert.deepEqual(Array.from(field,x=>c.getEffectiveAP(restored,x,300)),[500,700]);
+  c.moveCard(restored,a.instanceId,'FIELD','HAND');
+  c.summonInsect(restored,'P1',a.instanceId);
+  c.useSpell(restored,'P1',hp.instanceId,a.instanceId);
+  const card = prepareView(r,restored,'SPECTATOR').view.players.P1.field.find(x=>x.maxHp>300);
+  assert.equal(card.currentHp,1900);
+  assert.equal(card.maxHp,1900);
+});

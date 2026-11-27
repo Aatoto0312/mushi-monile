@@ -2567,6 +2567,19 @@
     spellOptions = spellOptions || {};
     var effects = def.cardEffects || [];
     var finalZone = ZONES.DISCARD;
+    // One spell may change multiple stats on the same insect.
+    var firstStatTargets = new Set();
+    function applySpellStat(target, modifier) {
+      var multiplier = getCardDefinition(target.cardId).firstSpellStatMultiplier;
+      if (multiplier && !areInsectKeywordSkillsSuppressed(state,target)) {
+        if (!target.runtimeFlags.receivedFirstSpellStat) {
+          target.runtimeFlags.receivedFirstSpellStat = true;
+          firstStatTargets.add(target.instanceId);
+        }
+        if (firstStatTargets.has(target.instanceId)) modifier.amount *= multiplier;
+      }
+      addStatModifier(state,target,modifier);
+    }
     effects.forEach(function (effect) {
       if (!effect) { return; }
       if(spellOptions.shieldArmorProtectedTargetId===chosenTargetInstanceId&&(effect.requiresTarget||effect.type==='DEAL_DAMAGE_TO_TARGET'))return;
@@ -2652,7 +2665,7 @@
       if (effect.type === 'APPLY_STAT_MODIFIER') {
         var statTarget = findInZone(state, playerId, ZONES.FIELD, chosenTargetInstanceId);
         if (!statTarget || statTarget.faceDown) { throw new Error('自分の表向きの虫を選んでください'); }
-        addStatModifier(state, statTarget, { sourceInstanceId: instance.instanceId,
+        applySpellStat(statTarget, { sourceInstanceId: instance.instanceId,
           stat: effect.stat, amount: effect.amount,
           startOffset: effect.startTurnOffset || 0, endOffset: effect.endTurnOffset || 0 });
       }
@@ -2669,7 +2682,7 @@
             startTurn: state.turnNumber,
             endTurn: state.turnNumber
           };
-          addStatModifier(state, insect, mod);
+          applySpellStat(insect, mod);
         });
       }
       // DEAL_DAMAGE_TO_TARGET: 対象虫へ固定ダメージ(爆熱弾等)

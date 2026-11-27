@@ -231,6 +231,7 @@
       // 一時的な statModifier を全消去 (場を離れたら消える)
       pruneStatModifiers(state, card, true);
       if (card.runtimeFlags) {
+        delete card.runtimeFlags.receivedFirstSpellStat;
         delete card.runtimeFlags.unhealableDamage;
         delete card.runtimeFlags.damageDoesNotHeal;
         delete card.runtimeFlags.destroyOnAttackTurn;
