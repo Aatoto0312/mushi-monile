@@ -252,6 +252,7 @@
         delete card.runtimeFlags.destroyAtEndTurn;
         delete card.runtimeFlags.discardFaceDownAtEndTurn;
         delete card.runtimeFlags.suppressKeywordSkills;
+        delete card.runtimeFlags.loseSkillEffects;
         delete card.runtimeFlags.suppressDestructionKeywordUntilTurn;
         if(card.runtimeFlags.revealOnPlayerTurn){card.faceDown=false;delete card.runtimeFlags.revealOnPlayerTurn;}
         delete card.runtimeFlags.trackedByAttachmentIds;

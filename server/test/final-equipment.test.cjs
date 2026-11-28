@@ -150,3 +150,37 @@ test('玉虫の色真似巻 CPU resolves or cancels stale private choice after J
     assert.equal(next.player('P1').hand.some(x=>x.instanceId===scroll.instanceId),stale);
   }
 });
+
+test('傀儡の冬虫夏草 revives only visible cost 3 or lower; the revived mantis attacks without its sacrifice at 500 AP',()=>{
+  const {r,c,s,put}=game(), host=put('set1_020','DISCARD'), puppet=put('set8_053','HAND');
+  put('kabutomushi','DISCARD');put('namitentou','DISCARD').faceDown=true;
+  const enemy=put('kabutomushi','FIELD','P2');enemy.currentHp=enemy.baseHp=3000;
+  let next=act(r,s,'P1','ENHANCE');
+  const {view,capabilities}=prepareView(r,next,'P1'),decision=view.decision;
+  assert.equal(decision.options.length,1);assert.equal(decision.options[0].name,'ハラビロカマキリ');
+  next=applyCapability(r,next,capabilities,decision.actionId,[decision.options[0].ref]);
+  const revived=next.player('P1').field[0];
+  assert.equal(revived.currentHp,c.getCardDefinition(host.cardId).baseHp-100);
+  assert.equal(revived.currentHp,c.calculateMaxHp(revived,next));
+  const skill=c.getEffectiveAttackSkills(next,revived).find(x=>x.name==='共食い');
+  assert.equal(c.getEffectiveAP(next,revived,skill.baseAp,skill),500);
+  next=act(r,next,'P1','ATTACK',a=>a.label.includes('共食い'));
+  assert.equal(next.pendingEffect,null);
+  assert.equal(next.player('P1').field[0].attachments[0].instanceId,puppet.instanceId);
+  const spell=put('set5_063','HAND');
+  next.player('P1').hand.push(spell);
+  c.useSpell(next,'P1',spell.instanceId);
+  c.resolveCardSelection(next,'P1',[puppet.instanceId],true);
+  assert.equal(next.player('P1').field.length,0);
+  assert.ok(next.player('P1').discard.some(x=>x.instanceId===host.instanceId));
+});
+test('傀儡の冬虫夏草 CPU revival at 100 printed HP destroys the host and equipment with no territory draw',()=>{
+  const {r,c,s,put}=game(), host=put('set8_029','DISCARD'), puppet=put('set8_053','HAND');
+  put('namitentou','TERRITORY');const agent=cpu(r,'P1');
+  assert.ok(agent.executeAction(s,agent.decideMainPhaseAction(s)));
+  assert.equal(s.player('P1').field.length,0);
+  assert.equal(s.player('P1').territory.length,1);
+  assert.equal(s.player('P1').discard.length,2);
+  assert.equal(s.pendingEffect,null);
+  assert.equal(host.runtimeFlags.loseSkillEffects,undefined);
+});

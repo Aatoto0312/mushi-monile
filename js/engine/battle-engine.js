@@ -3374,7 +3374,7 @@
     }
     if((c.type==='USE_ENHANCEMENT'||c.type==='REVIVE_TERRITORY_ENHANCEMENT')&&(p.selectionPurpose==='SUMMON_ATTACHED_FROM_HAND'||p.selectionPurpose==='REVIVE_ATTACHED_FROM_TERRITORY')){
       if(def&&!(def.enhancementEffects||[]).some(function(e){return e.type==='SUMMON_ATTACHED_FROM_DISCARD';}))return null;
-      var candidates=!source||isDiscardRevivalBlocked(state)?[]:insectCards(state.player(p.playerId).discard).filter(function(host){return p.options.indexOf(host.instanceId)!==-1&&matchesAttachmentHostDefinition(state,def,host);}).map(function(host){return host.instanceId;});
+      var candidates=!source||isDiscardRevivalBlocked(state)?[]:(c.type==='USE_ENHANCEMENT'?getEnhancementTargetCandidates(state,p.playerId,source.instanceId):insectCards(state.player(p.playerId).discard)).filter(function(host){return p.options.indexOf(host.instanceId)!==-1&&matchesAttachmentHostDefinition(state,def,host);}).map(function(host){return host.instanceId;});
       return {cancelKind:c.type==='REVIVE_TERRITORY_ENHANCEMENT'?'TERRITORY_ENHANCEMENT':'CARD_USE',candidateIds:candidates,canContinue:!!(source&&candidates.length&&(c.type==='REVIVE_TERRITORY_ENHANCEMENT'||state.player(p.playerId).availableCost>=getEffectiveCardCost(state,p.playerId,def)))};
     }return null;
   }
@@ -3404,11 +3404,12 @@
     var trackedRevival=(definition.enhancementEffects||[]).some(function(effect){return effect.type==='REVIVE_TWO_TRACKED_INSECTS';});
     if(trackedRevival && isDiscardRevivalBlocked(state))return [];
     if(trackedRevival){var discardTargets=insectCards(state.player(playerId).discard);return discardTargets.length>=2?discardTargets:[];}
-    var discardSummons=(definition.enhancementEffects||[]).some(function(effect){return effect.type==='SUMMON_ATTACHED_FROM_DISCARD';});
+    var discardSummons=(definition.enhancementEffects||[]).find(function(effect){return effect.type==='SUMMON_ATTACHED_FROM_DISCARD';});
     if(discardSummons&&isDiscardRevivalBlocked(state))return [];
     var summons = (definition.enhancementEffects || []).some(function(effect) { return effect.type === 'SUMMON_ATTACHED_FROM_HAND'; });
     return insectCards(state.player(playerId)[discardSummons?'discard':summons ? 'hand' : 'field']).filter(function(card){
       var hostDef=getCardDefinition(card.cardId);
+      if(discardSummons && discardSummons.maxPrintedCost!=null && hostDef.cost>discardSummons.maxPrintedCost)return false;
       var limit=activeAttachmentLimit(state,card);return matchesAttachmentHostDefinition(state,definition,card)&&(limit==null || (card.attachments||[]).length<limit);
     });
   }
@@ -3625,7 +3626,7 @@
       resumeAfterSelection(state,{type:'TRACKED_REVIVAL_SEQUENCE',playerId:playerId,moves:trackedIds.map(function(id){return {instanceId:id};}),attachmentInstanceId:held.instanceId,hostInstanceId:targetInstanceId});
       return held;
     }
-    var discardSummons=(def.enhancementEffects||[]).some(function(effect){return effect.type==='SUMMON_ATTACHED_FROM_DISCARD';});
+    var discardSummons=(def.enhancementEffects||[]).find(function(effect){return effect.type==='SUMMON_ATTACHED_FROM_DISCARD';});
     var summons = (def.enhancementEffects || []).some(function(effect) { return effect.type === 'SUMMON_ATTACHED_FROM_HAND'; });
     var candidates = getEnhancementTargetCandidates(state, playerId, handInstanceId);
     if(discardSummons && !candidates.length)throw new Error('捨て札に対象の虫がいません');
@@ -3696,7 +3697,10 @@
 
     if(counterPaidEnhancement(state,playerId,held,targetInstanceId))return held;
     if (summons||discardSummons) {
-      moveCard(state, target.instanceId, discardSummons?ZONES.DISCARD:ZONES.HAND, ZONES.FIELD, { playerId: playerId, deferEntryEffects: true, runtimeFlags:{fieldEntryCause:{kind:'ENHANCEMENT',cardId:held.cardId,instanceId:held.instanceId,playerId:playerId}} });
+      var revivalFlags={fieldEntryCause:{kind:'ENHANCEMENT',cardId:held.cardId,instanceId:held.instanceId,playerId:playerId}};
+      if(discardSummons)revivalFlags.suppressKeywordSkills=true;
+      if(discardSummons && discardSummons.loseSkillEffects)revivalFlags.loseSkillEffects=true;
+      moveCard(state, target.instanceId, discardSummons?ZONES.DISCARD:ZONES.HAND, ZONES.FIELD, {playerId:playerId,deferEntryEffects:true,runtimeFlags:revivalFlags});
     }
     // HAND から強化カードを取り出し、対象虫の attachments へ追加
     // zone は FIELD のまま所有者情報を維持
@@ -3728,9 +3732,15 @@
         held.runtimeFlags.preventHostAttackTargetTurn=state.turnNumber+(state.activePlayerId===playerId?1:2);
       }
     });
+    if(discardSummons && discardSummons.destroyRevivedOnDestruction)
+      held.runtimeFlags.revivedInsect={id:target.instanceId,entry:target.runtimeFlags.fieldEntrySerial};
     preserveDamageAfterMaxHpChange(state, target, previousMaxHp);
-    if(discardSummons){target.runtimeFlags.suppressKeywordSkills=true;refreshFieldFamilyGuards(state);}
-    if (summons||discardSummons) { resolveFieldEntryEffects(state, target.instanceId); }
+    if(discardSummons)refreshFieldFamilyGuards(state);
+    if(discardSummons && discardSummons.statDelta){
+      ['HP','AP'].forEach(function(stat){addStatModifier(state,target,{sourceInstanceId:held.instanceId,stat:stat,amount:discardSummons.statDelta,duration:'FIELD_STAY'});});
+      if(target.currentHp<=0)destroyInsect(state,target.instanceId,'EFFECT',held.instanceId,null,{skipTerritoryDraw:true});
+    }
+    if ((summons||discardSummons)&&target.zone===ZONES.FIELD) { resolveFieldEntryEffects(state, target.instanceId); }
     emitBattleEvent(state,'ENHANCEMENT_USED',{sourceInstanceId:held.instanceId,targetInstanceId:target.instanceId,playerId:playerId});
     if (enhancementCost > 0 && (def.enhancementEffects || []).some(function (effect) { return effect.type === 'HIDE_ENEMY_ON_PAID_ATTACHMENT'; })) {
       resumeAfterSelection(state,{type:'CHOOSE_LINKED_HIDDEN_INSECT',playerId:playerId,
@@ -3818,7 +3828,7 @@
     var attacker = holder.instance;
     if(attacker.faceDown){return [];}
     var attackerDef = getCardDefinition(attacker.cardId);
-    var attackRequirements = attackerDef.attackRequirements || [];
+    var attackRequirements = attacker.runtimeFlags.loseSkillEffects?[]:attackerDef.attackRequirements || [];
     if (attackRequirements.some(function (requirement) {
       if (requirement.type !== 'FACE_UP_FOOD_COLOR_COUNT') { return false; }
       return state.player(holder.playerId).food.filter(function (card) {
@@ -3998,6 +4008,8 @@
 
   function getEffectiveAttackSkills(state, instance) {
     var def=getCardDefinition(instance&&instance.cardId),own=(def&&def.skills||[]).filter(function(skill){return skill.timing==='ATTACK';});
+    if(instance && instance.runtimeFlags && instance.runtimeFlags.loseSkillEffects)
+      return own.map(function(skill){return {id:skill.id,name:skill.name,timing:skill.timing,baseAp:skill.baseAp,effects:[]};});
     if(!instance||instance.faceDown||instance.runtimeFlags&&instance.runtimeFlags.suppressKeywordSkills||areInsectKeywordSkillsSuppressed(state,instance)){return own;}
     var shares=(def.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='SHARE_LINKED_ALLY_ATTACK_SKILLS';});});
     var borrowing=(def.passiveAbilities||[]).map(function(ability){return ability.effects||[];}).reduce(function(a,b){return a.concat(b);},[]).filter(function(effect){return effect.type==='BORROW_ALLY_ATTACK_SKILLS';});
@@ -5373,6 +5385,13 @@
     refreshLinkedConcealments(state);
     var def=getCardDefinition(attachment.cardId);
     var trackedEffect=def&&(def.enhancementEffects||[]).filter(function(effect){return effect.type==='REVIVE_TWO_TRACKED_INSECTS'&&effect.destroyTrackedWhenAttachmentDestroyed;})[0];
+    var revived=attachment.runtimeFlags&&attachment.runtimeFlags.revivedInsect;
+    if(revived){
+      delete attachment.runtimeFlags.revivedInsect;
+      var current=findAnywhere(state,revived.id);
+      if(current && current.zone===ZONES.FIELD && current.instance.runtimeFlags.fieldEntrySerial===revived.entry)
+        destroyInsect(state,revived.id,'EFFECT',attachment.instanceId,null,{skipTerritoryDraw:true});
+    }
     var trackedIds=attachment.runtimeFlags&&attachment.runtimeFlags.trackedInsectInstanceIds;
     if(trackedEffect&&trackedIds&&trackedIds.length){resumeAfterSelection(state,{type:'DESTROY_TRACKED_SEQUENCE',instanceIds:trackedIds.slice(),attachmentInstanceId:attachment.instanceId});}
     var linkedCopies=[];state.playerOrder.forEach(function(playerId){state.player(playerId).field.forEach(function(host){(host.attachments||[]).forEach(function(candidate){if(candidate.runtimeFlags&&candidate.runtimeFlags.copiedEnhancementSourceId===attachment.instanceId)linkedCopies.push(candidate.instanceId);});});});
