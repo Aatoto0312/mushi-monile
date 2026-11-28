@@ -2131,6 +2131,7 @@
       hidden.runtimeFlags.linkedConcealment = {sourceId:c.sourceId,sourceSerial:c.sourceSerial,
         equipment:!!c.equipment,expiresFor:c.expiresFor};
       refreshLinkedConcealments(state);
+      refreshFieldFamilyGuards(state);
       return ids;
     }
     if (c.type === 'HALVE_FIELDS') {
@@ -5368,6 +5369,7 @@
   }
 
   function refreshLinkedConcealments(state, endingPlayer) {
+    var revealed=false;
     state.playerOrder.forEach(function (pid) {
       state.player(pid).field.forEach(function (card) {
         var link=card.runtimeFlags && card.runtimeFlags.linkedConcealment;
@@ -5377,9 +5379,10 @@
           (source.instance.runtimeFlags.fieldEntrySerial||0)===link.sourceSerial));
         if (card.faceDown && present && !(endingPlayer && endingPlayer===link.expiresFor)) return;
         delete card.runtimeFlags.linkedConcealment;
-        if(card.faceDown){card.faceDown=false;emitBattleEvent(state,'TURN_FACE_UP',{targetInstanceId:card.instanceId,playerId:pid});}
+        if(card.faceDown){card.faceDown=false;revealed=true;emitBattleEvent(state,'TURN_FACE_UP',{targetInstanceId:card.instanceId,playerId:pid});}
       });
     });
+    if(revealed)refreshFieldFamilyGuards(state);
   }
   function resolveAttachmentDiscarded(state, attachment) {
     refreshLinkedConcealments(state);
