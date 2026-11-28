@@ -405,9 +405,20 @@
         return;
       }
       var afterDestruction = [];
-      continuation.targets.forEach(function (id) {
-        destroyInsect(state,id,'SPELL',continuation.sourceInstanceId,null,{deferredFollowups:afterDestruction});
+      // Determine spell protection and witnesses while both fields still exist.
+      var victims = continuation.targets.map(function (id) { return findAnywhere(state,id); }).filter(function (entry) {
+        return entry && entry.zone===ZONES.FIELD && !entry.instance.faceDown &&
+          !isOpponentSpellPreventedByEntryWindow(state,entry.instance,'SPELL',continuation.sourceInstanceId) &&
+          !isInsectProtectedFromOpponentSpell(state,entry.instance,'SPELL',continuation.sourceInstanceId);
+      }).map(function (entry) {
+        return {id:entry.instance.instanceId,watchers:collectOtherOwnDestructionTriggers(state,entry.instance,entry.playerId,'SPELL',continuation.sourceInstanceId)};
       });
+      victims.forEach(function (victim) {
+        destroyInsect(state,victim.id,'SPELL',continuation.sourceInstanceId,null,{
+          deferredFollowups:afterDestruction,watchers:victim.watchers,groupSpellProtectionChecked:true});
+      });
+      refreshFieldFamilyGuards(state);
+      global.requestSpearHostRevalidation(state);
       var jobs = afterDestruction.map(function (followup) {
         return {playerId:followup.defenderPlayerId,label:getCardDefinition(followup.destroyedCard.cardId).name,
           continuation:followup};
@@ -4911,7 +4922,7 @@
       return null;
     }
     var destroyedCard = holder.instance;
-    if(isOpponentSpellPreventedByEntryWindow(state,destroyedCard,sourceType,sourceInstanceId)||isInsectProtectedFromOpponentSpell(state,destroyedCard,sourceType,sourceInstanceId))return destroyedCard;
+    if(!opts.groupSpellProtectionChecked && (isOpponentSpellPreventedByEntryWindow(state,destroyedCard,sourceType,sourceInstanceId)||isInsectProtectedFromOpponentSpell(state,destroyedCard,sourceType,sourceInstanceId)))return destroyedCard;
     var defenderPlayerId = holder.playerId;
     var destroyedSnapshot = JSON.parse(JSON.stringify(destroyedCard));
     destroyedSnapshot.controllerId = defenderPlayerId;
@@ -4977,13 +4988,13 @@
     var destroyedName = destroyedDef ? destroyedDef.name : destroyedCard.cardId;
     
     var suppressHostKeywords = destroyedCard.faceDown || areInsectKeywordSkillsSuppressed(state, destroyedCard);
-    var destructionWatchers=collectOtherOwnDestructionTriggers(state,destroyedSnapshot,defenderPlayerId,sourceType,sourceInstanceId);
+    var destructionWatchers=opts.watchers || collectOtherOwnDestructionTriggers(state,destroyedSnapshot,defenderPlayerId,sourceType,sourceInstanceId);
     var attackKillSource=sourceType==='ATTACK'&&findAnywhere(state,sourceInstanceId);
     var attackKillEffects=sourceType==='ATTACK'?collectAttackKillEffects(state,attackKillSource,result&&result.skill,defenderPlayerId):null;
     var deferAttachmentDestruction = !suppressHostKeywords && sourceType==='ATTACK' && (destroyedDef&&destroyedDef.passiveAbilities||[]).some(function(ability){return ability.timing==='ON_DESTROYED'&&(ability.effects||[]).some(function(effect){return effect.type==='OPTIONAL_RETURN_DESTROYED_HOST_ATTACHMENT';});});
     if (sourceType === 'ATTACK' && attachmentsSnapshot.some(canRecoverAttachedCard)) deferAttachmentDestruction = true;
     // FIELD→DISCARD へ移動 (1回だけ)
-    moveCard(state, targetInstanceId, ZONES.FIELD, ZONES.DISCARD, { playerId: defenderPlayerId, deferAttachmentDestruction:deferAttachmentDestruction });
+    moveCard(state, targetInstanceId, ZONES.FIELD, ZONES.DISCARD, { playerId: defenderPlayerId, deferAttachmentDestruction:deferAttachmentDestruction, deferFamilyHp:!!opts.deferredFollowups, deferSpearCheck:!!opts.deferredFollowups });
     emitBattleEvent(state, 'DESTROY', {
       sourceInstanceId: sourceInstanceId,
       targetInstanceId: targetInstanceId,

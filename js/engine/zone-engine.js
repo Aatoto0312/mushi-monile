@@ -293,7 +293,7 @@
     if (fromZone===ZONES.FIELD && global.refreshLinkedConcealments) global.refreshLinkedConcealments(state);
     if (!opts.deferFamilyHp && (fromZone === ZONES.FIELD || toZone === ZONES.FIELD)) global.refreshFieldFamilyGuards(state);
     if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);
-    if (global.requestSpearHostRevalidation && (fromZone === ZONES.FIELD ||
+    if (!opts.deferSpearCheck && global.requestSpearHostRevalidation && (fromZone === ZONES.FIELD ||
         (fromZone === ZONES.FOOD && global.suppliesFoodTraitAura(card)))) {
       global.requestSpearHostRevalidation(state);
     }
