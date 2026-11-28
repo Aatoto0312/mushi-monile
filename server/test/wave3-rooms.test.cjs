@@ -23,5 +23,5 @@ test('Both certified multi-food cards are accepted in one canonical20-card deck;
  const r=original(),ids=cases.map(c=>c[0]),names=new Set(ids.map(id=>r.context.getCardDefinition(id).name)),fill=[];
  for(const d of r.definitions){if(d.set!=='STARTER'||names.has(d.name))continue;names.add(d.name);fill.push(d.id);if(fill.length===20-ids.length)break;}
  const deck={...r.preset('KABUTOMUSHI'),cards:ids.concat(fill).map(canonicalCardId=>({canonicalCardId,quantity:1}))};
- assert.equal(r.validateDeck(deck).length,20);deck.cards[0].canonicalCardId='set5_007';assert.throws(()=>r.validateDeck(deck),/DECK_INVALID/);
+ assert.equal(r.validateDeck(deck).length,20);deck.cards[0].canonicalCardId=require('./partial-card-fixture.cjs')(r);assert.throws(()=>r.validateDeck(deck),/DECK_INVALID/);
 });
