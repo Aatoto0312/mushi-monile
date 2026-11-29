@@ -99,3 +99,151 @@ module.exports.set5_042={
 module.exports.set5_051={name:'肉祓いの蒼玉',status:'PLAYABLE',rulingStatus:'PROVISIONAL',audited:false,
  image:'https://mushijingi.com/images/card/360.jpg',sourceProvenance:'SET5 catalog and fifth-set Q&A on current host color. Track first positive incoming damage per host and turn; equipping a second copy does not refresh the prevention.',
  engine:['tests/set8-territory-retaliation.test.js'],cpu:['tests/set8-territory-retaliation.test.js'],human:['server/test/issue20-spells.test.cjs'],online:['server/test/issue20-spells.test.cjs'],serialization:['server/test/issue20-spells.test.cjs']};
+
+module.exports.set5_007 = {
+  "id": "set5_007",
+  "name": "アシナガグモ",
+  "status": "PLAYABLE",
+  "audited": false,
+  "image": "https://mushijingi.com/images/card/316.jpg",
+  "sourceProvenance": "Catalog record set5_007 and executable final-wave scenario.",
+  "officialRulings": [
+    "https://mushijingi.jimdofree.com/q-a-%E3%82%88%E3%81%8F%E3%81%82%E3%82%8B%E8%B3%AA%E5%95%8F/%E7%AC%AC%EF%BC%95%E5%BC%BE%E3%81%AE%E3%82%AB%E3%83%BC%E3%83%89%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/"
+  ],
+  "engine": [
+    "server/test/final-destruction.test.cjs"
+  ],
+  "cpu": [
+    "server/test/final-destruction.test.cjs"
+  ],
+  "human": [
+    "server/test/final-destruction.test.cjs"
+  ],
+  "online": [
+    "server/test/final-destruction.test.cjs"
+  ],
+  "serialization": [
+    "server/test/final-destruction.test.cjs"
+  ],
+  "unresolvedRulings": [
+    "Order of simultaneous draw triggers and hand-size check"
+  ],
+  "notes": "Scenario evidence for the shared resolver. Separate per-card browser and CPU policy audits are pending.",
+  "rulingStatus": "PROVISIONAL"
+};
+
+module.exports.set5_008 = {
+  "id": "set5_008",
+  "name": "セスジアカムカデ",
+  "status": "PLAYABLE",
+  "audited": false,
+  "image": "https://mushijingi.com/images/card/317.jpg",
+  "sourceProvenance": "Catalog record set5_008 and executable final-wave scenario.",
+  "officialRulings": [
+    "https://mushijingi.jimdofree.com/q-a-%E3%82%88%E3%81%8F%E3%81%82%E3%82%8B%E8%B3%AA%E5%95%8F/%E7%AC%AC%EF%BC%95%E5%BC%BE%E3%81%AE%E3%82%AB%E3%83%BC%E3%83%89%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/"
+  ],
+  "engine": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "cpu": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "human": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "online": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "serialization": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "unresolvedRulings": [],
+  "notes": "Scenario evidence for the shared resolver. Separate per-card browser and CPU policy audits are pending."
+};
+
+module.exports.set5_034 = {
+  "id": "set5_034",
+  "name": "サソリカミキリ",
+  "status": "PLAYABLE",
+  "audited": false,
+  "image": "https://mushijingi.com/images/card/343.jpg",
+  "sourceProvenance": "Catalog record set5_034 and executable final-wave scenario.",
+  "officialRulings": [
+    "https://mushijingi.jimdofree.com/q-a-%E3%82%88%E3%81%8F%E3%81%82%E3%82%8B%E8%B3%AA%E5%95%8F/%E7%AC%AC%EF%BC%95%E5%BC%BE%E3%81%AE%E3%82%AB%E3%83%BC%E3%83%89%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/"
+  ],
+  "engine": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "cpu": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "human": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "online": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "serialization": [
+    "server/test/issue20-spells.test.cjs"
+  ],
+  "unresolvedRulings": [],
+  "notes": "Scenario evidence for the shared resolver. Separate per-card browser and CPU policy audits are pending."
+};
+
+module.exports.set5_050 = {
+  "id": "set5_050",
+  "name": "草薙の紅剣",
+  "status": "PLAYABLE",
+  "audited": false,
+  "image": "https://mushijingi.com/images/card/359.jpg",
+  "sourceProvenance": "Catalog record set5_050 and executable final-wave scenario.",
+  "officialRulings": [
+    "https://mushijingi.jimdofree.com/q-a-%E3%82%88%E3%81%8F%E3%81%82%E3%82%8B%E8%B3%AA%E5%95%8F/%E7%AC%AC%EF%BC%95%E5%BC%BE%E3%81%AE%E3%82%AB%E3%83%BC%E3%83%89%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/"
+  ],
+  "engine": [
+    "server/test/final-equipment.test.cjs"
+  ],
+  "cpu": [
+    "server/test/final-equipment.test.cjs"
+  ],
+  "human": [
+    "server/test/final-equipment.test.cjs"
+  ],
+  "online": [
+    "server/test/final-equipment.test.cjs"
+  ],
+  "serialization": [
+    "server/test/final-equipment.test.cjs"
+  ],
+  "unresolvedRulings": [],
+  "notes": "Scenario evidence for the shared resolver. Separate per-card browser and CPU policy audits are pending."
+};
+
+module.exports.set5_052 = {
+  "id": "set5_052",
+  "name": "蜜絶の翠鏡",
+  "status": "PLAYABLE",
+  "audited": false,
+  "image": "https://mushijingi.com/images/card/361.jpg",
+  "sourceProvenance": "Catalog record set5_052 and executable final-wave scenario.",
+  "officialRulings": [
+    "https://mushijingi.jimdofree.com/q-a-%E3%82%88%E3%81%8F%E3%81%82%E3%82%8B%E8%B3%AA%E5%95%8F/%E7%AC%AC%EF%BC%95%E5%BC%BE%E3%81%AE%E3%82%AB%E3%83%BC%E3%83%89%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/"
+  ],
+  "engine": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "cpu": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "human": [
+    "server/browser/final-continuous.cjs"
+  ],
+  "online": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "serialization": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "unresolvedRulings": [],
+  "notes": "Local and projected board checks; see named browser scenario."
+};

@@ -348,8 +348,9 @@
       var attName = attDef.name || '不明な強化カード';
       detail.attachments.push(attName);
       (attDef.enhancementEffects || []).forEach(function (effect) {
-        if (effect.stat === 'AP' && effect.amount) detail.apModifierSources.push(attName + ' ' + (effect.amount > 0 ? '+' : '') + effect.amount);
-        if (effect.stat === 'HP' && effect.amount) detail.hpModifierSources.push(attName + ' ' + (effect.amount > 0 ? '+' : '') + effect.amount);
+        var amount = global.attachmentStatAmount(state, instance, effect);
+        if (effect.stat === 'AP' && amount) detail.apModifierSources.push(attName + ' ' + (amount > 0 ? '+' : '') + amount);
+        if (effect.stat === 'HP' && amount) detail.hpModifierSources.push(attName + ' ' + (amount > 0 ? '+' : '') + amount);
       });
     });
     (instance.statModifiers || []).forEach(function (mod) {
