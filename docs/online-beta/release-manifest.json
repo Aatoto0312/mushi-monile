@@ -1,19 +1,19 @@
 {
-  "createdAt": "2026-11-28T21:52:25.080Z",
+  "createdAt": "2026-11-29T04:02:56.765Z",
   "assetVersion": "issue20-final-wave-v1",
-  "sourceHead": "b13bc0e5c4e6ac3af22f029cd6b2a2e6c5734012",
+  "sourceHead": "5483cc0430b04c1ebbdb52034a6fe669cb2b5497",
   "mainHead": "8a3418e2e9042175112e673e3ffe2d71d809d270",
   "versions": {
     "protocol": "mushi-online/1",
-    "engine": "088a9ecdbdc1e678367e2f9597c8a1faa1d193e6a785fba7ea889ee6be356267",
-    "cards": "05042796449cd98f398dc04fac78f53a2926b423c8e889cb465e3759fd77a939"
+    "engine": "866355e91f2324a015362453c548ca1c523265dac4bcf56599b644301b51fbb2",
+    "cards": "0fcf785b068af28bb7a5fc85feefb37692508fae309531011644de8dcb0ab0dd"
   },
   "runtime": {
     "protocol": "mushi-online/1",
-    "engine": "088a9ecdbdc1e678367e2f9597c8a1faa1d193e6a785fba7ea889ee6be356267",
-    "cards": "05042796449cd98f398dc04fac78f53a2926b423c8e889cb465e3759fd77a939",
+    "engine": "866355e91f2324a015362453c548ca1c523265dac4bcf56599b644301b51fbb2",
+    "cards": "0fcf785b068af28bb7a5fc85feefb37692508fae309531011644de8dcb0ab0dd",
     "catalogCount": 565,
-    "playableCount": 564
+    "playableCount": 565
   },
   "files": [
     {
@@ -54,8 +54,8 @@
     },
     {
       "path": "battle-ui/engine-view.js",
-      "bytes": 15661,
-      "sha256": "a9521f19b50ea401a4e7a8824032533a82338435b69b08dc097981773a4cd8bb",
+      "bytes": 15649,
+      "sha256": "5b903229de4449f8cded697a57049c4da339fb8a6caa72c18d81ad52b4bcca50",
       "main": "modified"
     },
     {
@@ -126,8 +126,8 @@
     },
     {
       "path": "js/cards/batch-enhancement-cards.js",
-      "bytes": 4622,
-      "sha256": "73e0d3426faa2cc72950c181c502b036adf1a577ce558095fdf8e2d13adeb50f",
+      "bytes": 5061,
+      "sha256": "7849ecde5ccb28f6584006ac677538c03beedfd8e38dcc40c6f9f20804246bbe",
       "main": "modified"
     },
     {
@@ -150,9 +150,9 @@
     },
     {
       "path": "js/cards/card-registry.js",
-      "bytes": 1953,
-      "sha256": "f90accaf0e6756057eb2010d7f1ab4b5029f660ca46375584079ed36e471e9f9",
-      "main": "unchanged"
+      "bytes": 2820,
+      "sha256": "87833217885ca6839f79d64dbb57a46ee1688b7811996a6eaeeebb2eec477251",
+      "main": "modified"
     },
     {
       "path": "js/cards/catalog-card-loader.js",
@@ -270,14 +270,14 @@
     },
     {
       "path": "js/engine/battle-engine.js",
-      "bytes": 428941,
-      "sha256": "192129cb594d7a38ee6f084cb66df5d75bfa614db0f75a6c77a5770135587cfa",
+      "bytes": 430302,
+      "sha256": "20d24f4cab8e846180cbdf2426e7dde048fc7c70372fa7ea4dce3121662f36c8",
       "main": "modified"
     },
     {
       "path": "js/engine/cpu-agent.js",
-      "bytes": 20019,
-      "sha256": "779099ae075a8145a66a085a2c0b45697af3d4654efaba5742d849376f4553dc",
+      "bytes": 20007,
+      "sha256": "ce548b0d0816396c469b20a7c2f3e2f37b0ead6f5122d8b98e41bb6c0efad253",
       "main": "modified"
     },
     {
@@ -306,8 +306,8 @@
     },
     {
       "path": "js/engine/stat-modifier.js",
-      "bytes": 17266,
-      "sha256": "05a259edb43e854fca051b5bda9160ca8090102046dd4f05dfbca2be5a765da0",
+      "bytes": 17483,
+      "sha256": "32aa1ae358789cc153ff611fb68b8d40372a86eac6597f3c4ea2c8cd0c174634",
       "main": "modified"
     },
     {
@@ -318,8 +318,8 @@
     },
     {
       "path": "js/engine/zone-engine.js",
-      "bytes": 15352,
-      "sha256": "956fdc59b98d635c786b5bb38db37d088e2318772aa70ac802b958d14f5bed68",
+      "bytes": 16056,
+      "sha256": "c82642010ac8ecb07c5b427a2756a5d86a277f0f0e9d9c38936cd721e87c96fc",
       "main": "modified"
     },
     {
@@ -366,8 +366,8 @@
     },
     {
       "path": "js/ui/card-ui.js",
-      "bytes": 15383,
-      "sha256": "226020f7404420d3372f22403136bc96adb91f1fe631420c3d85c335b9bbdb02",
+      "bytes": 15413,
+      "sha256": "4015588bc6e63685250fc03b66411222801d1e53c2d312be5295d09c9b8f43be",
       "main": "modified"
     },
     {
@@ -409,7 +409,7 @@
     {
       "path": "online/contract.json",
       "bytes": 194,
-      "sha256": "1efcb170c9c4dc54d5a08c28bed6ef12042140727e51a9d01c578dbff0f955a5",
+      "sha256": "b446c3fe5a355cfbf2c00b638bc50d9685c86d03e6f6f2fd24a7a7e8cd4559f0",
       "main": "modified"
     },
     {
