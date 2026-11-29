@@ -210,7 +210,7 @@
     }
     var card = moveCard(state, player.deck[0].instanceId, ZONES.DECK, ZONES.HAND, { playerId: playerId });
     // 通常ドローは縄張り経由ではないため onTerritoryDraw は発火しない。
-    var drawDef = global.getCardDefinition ? global.getCardDefinition(card.cardId) : null;
+    var drawDef = global.getCardDefinition ? global.getInstanceDefinition(card) : null;
     log(state, state.turnNumber, playerId + ' は1枚ドローした' + (drawDef ? '（' + drawDef.name + '）' : ''));
     return card;
   }
@@ -294,7 +294,7 @@
     moveCard(state, instanceId, ZONES.TERRITORY, ZONES.RESOLVING, { playerId: playerId });
     territoryHpSnapshots.forEach(function(snapshot){snapshot.card.currentHp+=calculateMaxHp(snapshot.card,state)-snapshot.maxHp;});
     state.player(playerId).field.forEach(function(fieldCard){
-      var fieldDef=getCardDefinition(fieldCard.cardId),controller=fieldCard.controllerId||fieldCard.ownerId;
+      var fieldDef=getInstanceDefinition(fieldCard),controller=fieldCard.controllerId||fieldCard.ownerId;
       var gains=!areInsectKeywordSkillsSuppressed(state,fieldCard)&&fieldDef&&(fieldDef.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='GAIN_AP_PER_TERRITORY_DRAW_ON_OPPONENT_TURN';});});
       if(gains&&state.activePlayerId!==controller){fieldCard.runtimeFlags=fieldCard.runtimeFlags||{};fieldCard.runtimeFlags.territoryDrawApBonus=(fieldCard.runtimeFlags.territoryDrawApBonus||0)+300;}
     });
@@ -392,7 +392,7 @@
         if (visible.length) {
           var prior = continuation.targets.map(function (id) {
             var holder = findAnywhere(state,id);
-            return getCardDefinition(holder.instance.cardId).name + '（' + (state.player(holder.playerId).field.indexOf(holder.instance)+1) + '番目）';
+            return getInstanceDefinition(holder.instance).name + '（' + (state.player(holder.playerId).field.indexOf(holder.instance)+1) + '番目）';
           });
           var prompt = (prior.length ? '先に選ばれた虫：' + prior.join('、') + '。' : '') + '破壊する自分の虫を選んでください';
           createCardSelection(state,{playerId:chooser,options:visible.map(function (c) { return c.instanceId; }),
@@ -420,7 +420,7 @@
       refreshFieldFamilyGuards(state);
       global.requestSpearHostRevalidation(state);
       var jobs = afterDestruction.map(function (followup) {
-        return {playerId:followup.defenderPlayerId,label:getCardDefinition(followup.destroyedCard.cardId).name,
+        return {playerId:followup.defenderPlayerId,label:getInstanceDefinition(followup.destroyedCard).name,
           continuation:followup};
       });
       if (jobs.length) resumeAfterSelection(state,{type:'ORDER_TRIGGER_CONTINUATIONS',steps:jobs});
@@ -502,11 +502,11 @@
     }
     if(continuation.type==='SERIAL_SPELL_DAMAGE'){
       var repeatSource=findAnywhere(state,continuation.sourceInstanceId);
-      var repeatDef=repeatSource&&getCardDefinition(repeatSource.instance.cardId);
+      var repeatDef=repeatSource&&getInstanceDefinition(repeatSource.instance);
       if(!repeatDef)return;
       var remaining=continuation.remaining;
       if(continuation.condition){
-        var met=continuation.condition==='SAME_NAME_IN_OWN_DISCARD' && state.player(continuation.playerId).discard.some(function(card){return !card.faceDown&&card.instanceId!==continuation.sourceInstanceId&&getCardDefinition(card.cardId).name===repeatDef.name;});
+        var met=continuation.condition==='SAME_NAME_IN_OWN_DISCARD' && state.player(continuation.playerId).discard.some(function(card){return !card.faceDown&&card.instanceId!==continuation.sourceInstanceId&&getInstanceDefinition(card).name===repeatDef.name;});
         if(continuation.condition==='OWN_FOOD_RGB')met=['RED','BLUE','GREEN'].every(function(color){return state.player(continuation.playerId).food.some(function(card){return !card.faceDown&&getEffectiveColor(card,state)===color;});});
         if(!met)return;
       }
@@ -521,7 +521,7 @@
       if (!growing || growing.zone !== ZONES.FIELD ||
           (growing.instance.runtimeFlags.fieldEntrySerial || 0) !== continuation.fieldEntrySerial) return;
       var host = growing.instance;
-      var definition = getCardDefinition(host.cardId);
+      var definition = getInstanceDefinition(host);
       ['HP','AP'].forEach(function (stat) {
         var previous = (host.statModifiers || []).reduce(function (sum, modifier) {
           return sum + (modifier.stat === stat && modifier.growthSkill === continuation.skillId ? modifier.amount : 0);
@@ -549,7 +549,7 @@
       if((continuation.ability.effects||[]).some(function(effect){return effect.type==='DEPLOY_ADULT_ON_OPPONENT_DESTRUCTION';})){
         var dying=continuation.sourceCard,dyingController=dying.controllerId||dying.ownerId,receipt=dying.destructionReceipt;
         if(dying.faceDown||!receipt||receipt.actorControllerId!==state.opponentOf(dyingController))return;
-        var dyingDef=getCardDefinition(dying.cardId),adultName=dyingDef.name.replace(/[（(]幼虫[）)]/g,'').trim();
+        var dyingDef=getInstanceDefinition(dying),adultName=dyingDef.name.replace(/[（(]幼虫[）)]/g,'').trim();
         resumeAfterSelection(state,{type:'FIELD_ENTRY_EFFECT',playerId:dyingController,sourceInstanceId:dying.instanceId,optional:true,effect:{type:'SELECT_ON_ENTRY',from:ZONES.HAND,controller:'SELF',faceDown:false,cardType:CardTypes.INSECT,nameEquals:adultName,operation:'MOVE',to:ZONES.FIELD,entryCause:{kind:'TRAIT',abilityName:continuation.ability.name,sourceInstanceId:dying.instanceId,playerId:dyingController}}});return;
       }
       if(continuation.ability.condition&&!checkCondition(state,continuation.sourceCard,continuation.ability.condition,continuation.sourceType,continuation.sourceInstanceId))return;
@@ -579,6 +579,12 @@
           departing.instance.runtimeFlags.discardFaceDownAtEndTurn === continuation.turnNumber) {
         moveCard(state,continuation.instanceId,ZONES.FIELD,ZONES.DISCARD,{playerId:departing.playerId,faceDown:true});
       }
+      return;
+    }
+    if(continuation.type==='DESTROY_DEPARTED_SOURCE_MIRROR'){
+      var mirror=findAttachment(state,continuation.attachmentId), ref=mirror&&mirror.instance.runtimeFlags.mirrorReference;
+      if(ref && ref.id===continuation.sourceId && ref.entry===continuation.entry && !mirror.host.faceDown)
+        destroyAttachedEnhancement(state,mirror);
       return;
     }
     if(continuation.type==='END_TURN_FIELD_RETURN'){
@@ -699,7 +705,7 @@
       return;
     }
     if(continuation.type==='DEPLOY_ATTACK_MATCHING_FORM'){
-      var formOptions=isDiscardRevivalBlocked(state)?[]:state.player(continuation.playerId).discard.filter(function(card){var def=!card.faceDown&&getCardDefinition(card.cardId);return def&&def.type===CardTypes.INSECT&&String(def.name).normalize('NFKC')===continuation.adultName;});
+      var formOptions=isDiscardRevivalBlocked(state)?[]:state.player(continuation.playerId).discard.filter(function(card){var def=!card.faceDown&&getInstanceDefinition(card);return def&&def.type===CardTypes.INSECT&&String(def.name).normalize('NFKC')===continuation.adultName;});
       if(formOptions.length){createCardSelection(state,{playerId:continuation.playerId,options:formOptions.map(function(card){return card.instanceId;}),exactSelections:1,candidateZones:[ZONES.DISCARD],selectionPurpose:'DEPLOY_ATTACK_MATCHING_FORM',continuation:{type:'DEPLOY_ATTACK_MATCHING_FORM_SELECTED',playerId:continuation.playerId,adultName:continuation.adultName,attack:continuation.attack}});}else resumeAfterSelection(state,{type:'FINISH_FORM_ATTACK',attack:continuation.attack});return;
     }
     if(continuation.type==='GAIN_COST_AFTER_SOURCE_DESTRUCTION'){
@@ -769,7 +775,7 @@
       }
       if(entryEffect.type==='ATTACH_SAME_NAME_FROM_DISCARD'){
         var chainSource=findAttachment(state,continuation.sourceInstanceId);if(!chainSource)return;
-        var chainHost=chainSource.host,chainCandidates=state.player(continuation.playerId).discard.filter(function(card){return !card.faceDown&&getCardDefinition(card.cardId).name===entryEffect.name&&isForcedAttachmentHostLegal(state,continuation.playerId,card,chainHost);});
+        var chainHost=chainSource.host,chainCandidates=state.player(continuation.playerId).discard.filter(function(card){return !card.faceDown&&getInstanceDefinition(card).name===entryEffect.name&&isForcedAttachmentHostLegal(state,continuation.playerId,card,chainHost);});
         if(chainCandidates.length)createCardSelection(state,{playerId:continuation.playerId,options:chainCandidates.map(function(card){return card.instanceId;}),minSelections:0,maxSelections:1,candidateZones:[ZONES.DISCARD],selectionPurpose:'CHAIN_ATTACHMENT',continuation:{type:'CHAIN_ATTACHMENT',name:entryEffect.name,hostInstanceId:chainHost.instanceId,fieldEntrySerial:chainHost.runtimeFlags.fieldEntrySerial||0}});
         return;
       }
@@ -779,11 +785,11 @@
       if(entryEffect.printedCostMaxFromSource)entryEffect=Object.assign({},entryEffect,{printedCostMax:continuation.entryEvent.printedCost});
       var entryReceipt=continuation.entryEvent&&continuation.entryEvent.cause;
       if(entryEffect.requiresPaidEntry&&(!entryReceipt||entryReceipt.kind!=='SUMMON'||entryReceipt.method!=='NORMAL_SUMMON'))return;
-      if(entryEffect.requiredOwnDiscardNameSubstring&&!state.player(continuation.playerId).discard.some(function(card){var d=!card.faceDown&&getCardDefinition(card.cardId);return d&&d.name.indexOf(entryEffect.requiredOwnDiscardNameSubstring)!==-1;}))return;
+      if(entryEffect.requiredOwnDiscardNameSubstring&&!state.player(continuation.playerId).discard.some(function(card){var d=!card.faceDown&&getInstanceDefinition(card);return d&&d.name.indexOf(entryEffect.requiredOwnDiscardNameSubstring)!==-1;}))return;
       if(entryEffect.type==='GROW_FROM_SUMMONING_ATTACHMENT'){
         var origin=continuation.entryEvent&&continuation.entryEvent.cause,host=findAnywhere(state,continuation.sourceInstanceId);
         if(!origin||origin.kind!=='ENHANCEMENT'||!host||host.zone!==ZONES.FIELD||(host.instance.runtimeFlags.fieldEntrySerial||0)!==continuation.entryEvent.fieldEntrySerial)return;
-        var originDef=getCardDefinition(origin.cardId),attachment=findAttachment(state,origin.instanceId);
+        var originDef=getInstanceDefinition(origin),attachment=findAttachment(state,origin.instanceId);
         if(!originDef||originDef.name!==entryEffect.attachmentName||!attachment||attachment.host.instanceId!==host.instance.instanceId)return;
         destroyAttachedEnhancement(state,attachment);
         if(host.instance.zone!==ZONES.FIELD)return;
@@ -848,7 +854,7 @@
       if (entryEffect.type === 'MOVE_SELECTED') {
         var entryCandidates = getPlayerZoneArray(state, continuation.playerId, entryEffect.from).filter(function(card) {
           if (entryEffect.from === ZONES.DISCARD && card.faceDown) return false;
-          var definition = getCardDefinition(card.cardId);
+          var definition = getInstanceDefinition(card);
           return (!entryEffect.cardType || definition.type === entryEffect.cardType) &&
             (entryEffect.printedCost == null || definition.cost === entryEffect.printedCost) &&
             (!entryEffect.requiredTag || definition.tags.indexOf(entryEffect.requiredTag) !== -1);
@@ -888,7 +894,7 @@
       if (entryEffect.type === 'MOVE_OWN_ZONE_CARD_OR_DESTROY_SELF_ON_ENTRY') {
         var offeringCards = getPlayerZoneArray(state,continuation.playerId,entryEffect.from).filter(function(card) {
           if (entryEffect.from === ZONES.DISCARD && card.faceDown) return false;
-          var offeredDefinition = getCardDefinition(card.cardId);
+          var offeredDefinition = getInstanceDefinition(card);
           return offeredDefinition && (!entryEffect.cardType || offeredDefinition.type === entryEffect.cardType);
         });
         if (!offeringCards.length) {
@@ -908,7 +914,7 @@
       var attackContext = continuation.context;
       var source = findAnywhere(state, attackContext.attackSourceInstanceId);
       if (!source || source.zone !== ZONES.FIELD) { return; }
-      var sourceDefinition = getCardDefinition(source.instance.cardId);
+      var sourceDefinition = getInstanceDefinition(source.instance);
       if (source.playerId !== continuation.territoryPlayerId &&
           hasPassiveEffect(state, source.instance, 'OPPONENT_DISCARD_ON_ATTACK_DRAW')) {
         var hunger = sourceDefinition.passiveAbilities.flatMap(function (a) { return a.effects || []; })
@@ -951,7 +957,7 @@
           if(!!c.faceDown!==expectedFaceDown)return false;
           // A hidden food's identity must never be inspected to build its candidates.
           if(c.faceDown&&!(foodEffect.inspectOwnHidden&&foodPlayerId===source.playerId))return !foodEffect.color&&!foodEffect.cardType;
-          var definition=getCardDefinition(c.cardId);
+          var definition=getInstanceDefinition(c);
           return (!foodEffect.cardType||definition&&definition.type===foodEffect.cardType)&&(!foodEffect.color||getEffectiveColor(c,state)===foodEffect.color);
         });
         if (food.length) {
@@ -981,7 +987,7 @@
       continueFoodEnhancementSequence(state,continuation);return;
     }
     if(continuation.type==='OPTIONAL_BOTTOM_DECK_DISCARD'){
-      var discardPlayer=state.player(continuation.targetPlayerId),discardOptions=discardPlayer.discard.filter(function(card){return !card.faceDown && (!continuation.cardType || getCardDefinition(card.cardId).type === continuation.cardType);});
+      var discardPlayer=state.player(continuation.targetPlayerId),discardOptions=discardPlayer.discard.filter(function(card){return !card.faceDown && (!continuation.cardType || getInstanceDefinition(card).type === continuation.cardType);});
       if(discardOptions.length){createCardSelection(state,{playerId:continuation.playerId,options:discardOptions.map(function(card){return card.instanceId;}),minSelections:0,maxSelections:Math.min(continuation.maxSelections||1,discardOptions.length),candidateZones:[ZONES.DISCARD],selectionPurpose:'OPTIONAL_BOTTOM_DECK_DISCARD',continuation:{type:'MOVE_DISCARD_TO_BOTTOM_DECK',targetPlayerId:continuation.targetPlayerId,cardType:continuation.cardType,faceDown:continuation.faceDown}});}return;
     }
     if(continuation.type==='DESTROY_VISIBLE_SEQUENCE'){
@@ -1011,7 +1017,7 @@
 
   // 縄張りドロー後の誘発処理を確認
   function checkTerritoryDrawTrigger(state, playerId, card, context) {
-    var def = getCardDefinition(card.cardId);
+    var def = getInstanceDefinition(card);
     var familyRule=context && context.destructionDrawFamily;
     if (familyRule && def && def.type===CardTypes.INSECT && (def.tags||[]).some(function(tag){
       return (familyRule.families||[]).indexOf(tag)!==-1 ||
@@ -1101,7 +1107,7 @@
       options: ['USE_TOBIDASU', 'TAKE_TO_HAND']
     };
 
-    log(state, state.turnNumber, ownerId + ' は ' + getCardDefinition(card.cardId).name + ' の誘発を確認中');
+    log(state, state.turnNumber, ownerId + ' は ' + getInstanceDefinition(card).name + ' の誘発を確認中');
     
     // 選択待ち。resolvePendingTerritoryChoice() で解決
     return card;
@@ -1112,10 +1118,10 @@
     if (destinationZone === 'FIELD') {
       // FIELD へ出す (コスト不要、通常召喚ではない)
       moveCard(state, card.instanceId, ZONES.RESOLVING, ZONES.FIELD, { playerId: playerId });
-      card.baseHp = card.baseHp || getCardDefinition(card.cardId).baseHp;
+      card.baseHp = card.baseHp || getInstanceDefinition(card).baseHp;
       card.attackedThisTurn = false;
       card.faceDown = false;
-      log(state, state.turnNumber, playerId + ' は ' + getCardDefinition(card.cardId).name + ' を縄張りから場へ出した');
+      log(state, state.turnNumber, playerId + ' は ' + getInstanceDefinition(card).name + ' を縄張りから場へ出した');
     } else if(destinationZone===ZONES.TERRITORY){
       moveTerritoryWithStatAdjustment(state,playerId,card,ZONES.TERRITORY);
       card.faceDown=false;
@@ -1200,7 +1206,7 @@
   }
 
   function suppliesFoodTraitAura(card) {
-    var def = getCardDefinition(card.cardId);
+    var def = getInstanceDefinition(card);
     return !!def && def.passiveAbilities.some(function(ability) {
       return (ability.effects || []).some(function(effect) { return effect.type === 'FOOD_TRAIT_AURA'; });
     });
@@ -1222,20 +1228,20 @@
     (definition.passiveAbilities || []).forEach(function (ability) {
       cost += foodTraitCostDelta(state, playerId, ability.name);
     });
-    ['FOOD','DISCARD'].forEach(function(zone){state.player(playerId)[zone.toLowerCase()].forEach(function(source){if(source.faceDown)return;var sourceDef=getCardDefinition(source.cardId);(sourceDef&&sourceDef.enhancementEffects||[]).forEach(function(effect){if(effect.type!=='ZONE_COST_MODIFIER'||effect.sourceZone!==zone||effect.cardType&&effect.cardType!==definition.type||effect.nameSubstring&&definition.name.indexOf(effect.nameSubstring)===-1||effect.families&&!(definition.tags||[]).some(function(tag){return effect.families.indexOf(tag)!==-1;}))return;cost+=effect.amount;});});});
+    ['FOOD','DISCARD'].forEach(function(zone){state.player(playerId)[zone.toLowerCase()].forEach(function(source){if(source.faceDown)return;var sourceDef=getInstanceDefinition(source);(sourceDef&&sourceDef.enhancementEffects||[]).forEach(function(effect){if(effect.type!=='ZONE_COST_MODIFIER'||effect.sourceZone!==zone||effect.cardType&&effect.cardType!==definition.type||effect.nameSubstring&&definition.name.indexOf(effect.nameSubstring)===-1||effect.families&&!(definition.tags||[]).some(function(tag){return effect.families.indexOf(tag)!==-1;}))return;cost+=effect.amount;});});});
     (definition.costModifiers || []).forEach(function (modifier) {
       if (modifier.requiresKeywordTrait && areInsectKeywordSkillsSuppressed(state,{cardId:definition.id,controllerId:playerId})) { return; }
       if(modifier.type==='PER_DISTINCT_FACE_UP_FOOD_INSECT_COLOR'){
-        var colors={};player.food.forEach(function(card){if(card.faceDown)return;var d=getCardDefinition(card.cardId);if(d&&d.type===CardTypes.INSECT)colors[getEffectiveColor(card,state)]=true;});
+        var colors={};player.food.forEach(function(card){if(card.faceDown)return;var d=getInstanceDefinition(card);if(d&&d.type===CardTypes.INSECT)colors[getEffectiveColor(card,state)]=true;});
         cost+=Object.keys(colors).length*modifier.amount;
       }
       if(modifier.type==='PER_DISTINCT_FACE_UP_FOOD_COLOR'){var foundColors={};player.food.forEach(function(card){if(!card.faceDown){var color=getEffectiveColor(card,state);if(!modifier.colors||modifier.colors.indexOf(color)!==-1)foundColors[color]=true;}});cost+=Object.keys(foundColors).length*modifier.amount;}
       if(modifier.type==='PER_FACE_DOWN_FOOD')cost+=Math.floor(player.food.filter(function(card){return card.faceDown;}).length/(modifier.per||1))*modifier.amount;
-      if(modifier.type==='OWN_VISIBLE_FIELD_NAME'&&player.field.some(function(card){if(card.faceDown)return false;var d=getCardDefinition(card.cardId);return d&&d.name===modifier.name;}))cost+=modifier.amount;
+      if(modifier.type==='OWN_VISIBLE_FIELD_NAME'&&player.field.some(function(card){if(card.faceDown)return false;var d=getInstanceDefinition(card);return d&&d.name===modifier.name;}))cost+=modifier.amount;
       if(modifier.type==='OPPONENT_FACE_UP_FOOD_COLOR_THRESHOLD'&&state.player(state.opponentOf(playerId)).food.filter(function(card){return !card.faceDown&&getEffectiveColor(card,state)===modifier.color;}).length>=modifier.minimum)cost+=modifier.amount;
       if (modifier.type === 'PER_FACE_UP_FOOD_COLOR') {
         var count = player.food.filter(function (card) {
-          var foodDef = !card.faceDown && getCardDefinition(card.cardId);
+          var foodDef = !card.faceDown && getInstanceDefinition(card);
           return foodDef && getEffectiveColor(card,state) === modifier.color;
         }).length;
         cost += Math.floor(count / modifier.per) * modifier.amount;
@@ -1248,7 +1254,7 @@
       }
       if (modifier.type === 'PER_DISCARD_TRAIT') {
         var traitCount = player.discard.filter(function (card) {
-          var discardedDef = getCardDefinition(card.cardId);
+          var discardedDef = getInstanceDefinition(card);
           return !card.faceDown && !areInsectKeywordSkillsSuppressed(state,card) && discardedDef && (discardedDef.passiveAbilities || []).some(function (ability) { return ability.name === modifier.traitName; });
         }).length;
         cost += Math.floor(traitCount / (modifier.per || 1)) * modifier.amount;
@@ -1256,7 +1262,7 @@
       if (modifier.type === 'PER_OPPONENT_FACE_UP_FOOD_COLOR') {
         var opponent = state.player(state.opponentOf(playerId));
         var opponentCount = opponent.food.filter(function (card) {
-          var opponentFoodDef = !card.faceDown && getCardDefinition(card.cardId);
+          var opponentFoodDef = !card.faceDown && getInstanceDefinition(card);
           return opponentFoodDef && getEffectiveColor(card,state) === modifier.color;
         }).length;
         cost += Math.floor(opponentCount / modifier.per) * modifier.amount;
@@ -1274,7 +1280,7 @@
       state.player(controllerId).field.forEach(function (source) {
         if (source.faceDown) { return; }
         if (areInsectKeywordSkillsSuppressed(state,source)) { return; }
-        var sourceDef = getCardDefinition(source.cardId);
+        var sourceDef = getInstanceDefinition(source);
         (sourceDef && sourceDef.passiveAbilities || []).forEach(function (ability) {
           (ability.effects || []).forEach(function (effect) {
             if (effect.type !== 'CARD_COST_MODIFIER' || (effect.cardType && effect.cardType !== definition.type)) { return; }
@@ -1312,7 +1318,7 @@
     if(state.turnNumber>modifier.endTurn||definition.type!==modifier.cardType)return false;
     if(modifier.nameSuffix){
       if(definition.name.endsWith(modifier.nameSuffix))return false;
-      return insectCards(getPlayerZoneArray(state,playerId,modifier.sourceZone)).some(function(source){var name=getCardDefinition(source.cardId).name;return name.endsWith(modifier.nameSuffix)&&name.slice(0,-modifier.nameSuffix.length)===definition.name;});
+      return insectCards(getPlayerZoneArray(state,playerId,modifier.sourceZone)).some(function(source){var name=getInstanceDefinition(source).name;return name.endsWith(modifier.nameSuffix)&&name.slice(0,-modifier.nameSuffix.length)===definition.name;});
     }
     return true;
   }
@@ -1350,7 +1356,7 @@
     (def.summonAlternatives || []).forEach(function (alternative) {
       if (alternative.type !== 'SACRIFICE_OWN_FIELD') { return; }
       var candidates = player.field.filter(function (card) {
-        var candidateDef=!card.faceDown&&getCardDefinition(card.cardId);
+        var candidateDef=!card.faceDown&&getInstanceDefinition(card);
         return candidateDef && (!alternative.requiresAttachment || (card.attachments || []).length > 0) && (!alternative.requiredNameSuffix || candidateDef.name.slice(-alternative.requiredNameSuffix.length)===alternative.requiredNameSuffix);
       });
       if (candidates.length >= alternative.count) {
@@ -1385,7 +1391,7 @@
     var alternative = (def.summonAlternatives || [])[0];
     if (summonOptions.alternative && alternative && !summonOptions.selectedIds) {
       var summonCandidates = player.field.filter(function (card) {
-        var candidateDef=!card.faceDown&&getCardDefinition(card.cardId);
+        var candidateDef=!card.faceDown&&getInstanceDefinition(card);
         return candidateDef && (!alternative.requiresAttachment || (card.attachments || []).length > 0) && (!alternative.requiredNameSuffix || candidateDef.name.slice(-alternative.requiredNameSuffix.length)===alternative.requiredNameSuffix);
       });
       createCardSelection(state, { playerId: playerId, options: summonCandidates.map(function(c){return c.instanceId;}), exactSelections: alternative.count, candidateZones:[ZONES.FIELD], selectionPurpose:'ALTERNATIVE_SUMMON_COST', continuation:{type:'SUMMON_ALTERNATIVE',sourceInstanceId:handInstanceId} });
@@ -1397,7 +1403,7 @@
     }
     if (summonOptions.alternative) {
       if (!alternative || !summonOptions.selectedIds || summonOptions.selectedIds.length !== alternative.count) { throw new Error('代替召喚コストが不正です'); }
-      summonOptions.selectedIds.forEach(function(id){ var target=findInZone(state,playerId,ZONES.FIELD,id),targetDef=target&&getCardDefinition(target.cardId); if(!target||target.faceDown||(alternative.requiresAttachment&&!(target.attachments||[]).length)||(alternative.requiredNameSuffix&&targetDef.name.slice(-alternative.requiredNameSuffix.length)!==alternative.requiredNameSuffix)) throw new Error('代替コスト対象が不正です'); });
+      summonOptions.selectedIds.forEach(function(id){ var target=findInZone(state,playerId,ZONES.FIELD,id),targetDef=target&&getInstanceDefinition(target); if(!target||target.faceDown||(alternative.requiresAttachment&&!(target.attachments||[]).length)||(alternative.requiredNameSuffix&&targetDef.name.slice(-alternative.requiredNameSuffix.length)!==alternative.requiredNameSuffix)) throw new Error('代替コスト対象が不正です'); });
       summonOptions.selectedIds.forEach(function(id){ destroyInsect(state,id,'SACRIFICE',handInstanceId,null,{skipTerritoryDraw:true}); });
     } else {
       player.availableCost -= summonCost;
@@ -1427,7 +1433,7 @@
       var entryHidden=!!card.faceDown&&!(effect.from===ZONES.HAND&&targetPlayerId===playerId);
       if(effect.faceDown!=null&&entryHidden!==effect.faceDown)return false;
       if(entryHidden&&!(effect.inspectOwnHidden&&targetPlayerId===playerId&&effect.from===ZONES.FOOD))return !effect.cardType&&!effect.colors&&!effect.nameSubstring&&!effect.nameEquals&&!effect.requiredTraitName&&!effect.printedCostMaxFromSource&&effect.printedCostMax==null;
-      var definition=getCardDefinition(card.cardId);
+      var definition=getInstanceDefinition(card);
       return !!definition&&(!effect.cardType||definition.type===effect.cardType)&&
         (!effect.familySuffixes||(definition.tags||[]).some(function(tag){return effect.familySuffixes.some(function(suffix){return tag.slice(-suffix.length)===suffix;});}))&&
         (!effect.requiredTraitName||(!areInsectKeywordSkillsSuppressed(state,card)&&!(card.runtimeFlags&&card.runtimeFlags.suppressKeywordSkills)&&(definition.passiveAbilities||[]).some(function(ability){return ability.name===effect.requiredTraitName;})))&&
@@ -1448,11 +1454,11 @@
     }
     if(c.type==='SUMMON_ALTERNATIVE'){
       var summonHeld=findInZone(state,pending.playerId,ZONES.HAND,c.sourceInstanceId),summonDef=summonHeld&&getCardDefinition(summonHeld.cardId),alt=summonDef&&(summonDef.summonAlternatives||[])[0];
-      var currentSacrifices=alt?state.player(pending.playerId).field.filter(function(card){var d=!card.faceDown&&getCardDefinition(card.cardId);return d&&pending.options.indexOf(card.instanceId)!==-1&&(!alt.requiresAttachment||(card.attachments||[]).length)&&(!alt.requiredNameSuffix||d.name.endsWith(alt.requiredNameSuffix));}).map(function(card){return card.instanceId;}):[];
+      var currentSacrifices=alt?state.player(pending.playerId).field.filter(function(card){var d=!card.faceDown&&getInstanceDefinition(card);return d&&pending.options.indexOf(card.instanceId)!==-1&&(!alt.requiresAttachment||(card.attachments||[]).length)&&(!alt.requiredNameSuffix||d.name.endsWith(alt.requiredNameSuffix));}).map(function(card){return card.instanceId;}):[];
       return {options:currentSacrifices,atMostOneGroups:[],selectionBounds:alt&&currentSacrifices.length>=alt.count?null:{minSelections:0,maxSelections:0,exactSelections:0}};
     }
     if(c.type==='DEPLOY_ATTACK_MATCHING_FORM_SELECTED'){
-      var formIds=isDiscardRevivalBlocked(state)?[]:state.player(c.playerId).discard.filter(function(card){var def=!card.faceDown&&getCardDefinition(card.cardId);return pending.options.indexOf(card.instanceId)!==-1&&def&&def.type===CardTypes.INSECT&&String(def.name).normalize('NFKC')===c.adultName;}).map(function(card){return card.instanceId;});
+      var formIds=isDiscardRevivalBlocked(state)?[]:state.player(c.playerId).discard.filter(function(card){var def=!card.faceDown&&getInstanceDefinition(card);return pending.options.indexOf(card.instanceId)!==-1&&def&&def.type===CardTypes.INSECT&&String(def.name).normalize('NFKC')===c.adultName;}).map(function(card){return card.instanceId;});
       return {options:formIds,atMostOneGroups:[],selectionBounds:formIds.length?null:{minSelections:0,maxSelections:0,exactSelections:0}};
     }
     if(c.type==='ATTACH_FOOD_ENHANCEMENT_TO_HOST'){
@@ -1481,7 +1487,7 @@
   function resolveFieldEntryEffects(state, instanceId) {
     var holder = findAnywhere(state, instanceId);
     if (!holder || holder.zone !== ZONES.FIELD) { return; }
-    var definition = getCardDefinition(holder.instance.cardId);
+    var definition = getInstanceDefinition(holder.instance);
     var entrySerial=holder.instance.runtimeFlags.fieldEntrySerial||0;
     if(holder.instance.runtimeFlags.resolvedEntryEffectSerial===entrySerial)return;
     holder.instance.runtimeFlags.resolvedEntryEffectSerial=entrySerial;
@@ -1504,7 +1510,7 @@
     });
     if(!entrySuppressed)state.player(holder.playerId).field.forEach(function(watcher){
       if(watcher.instanceId===instanceId||watcher.faceDown||watcher.runtimeFlags&&watcher.runtimeFlags.suppressKeywordSkills||areInsectKeywordSkillsSuppressed(state,watcher))return;
-      var watcherDef=getCardDefinition(watcher.cardId);
+      var watcherDef=getInstanceDefinition(watcher);
       (watcherDef&&watcherDef.passiveAbilities||[]).filter(function(ability){return ability.timing==='ON_OTHER_OWN_INSECT_ENTER';}).forEach(function(ability){
         (ability.effects||[]).forEach(function(effect){if(effect.type==='DESTROY_SELF')entryTriggers.push({playerId:holder.playerId,label:watcherDef.name+'〈'+ability.name+'〉',continuation:{type:'DESTROY_ENTRY_WATCHER',sourceInstanceId:watcher.instanceId,fieldEntrySerial:watcher.runtimeFlags.fieldEntrySerial||0}});});
       });
@@ -1520,14 +1526,14 @@
   }
 
   function insectCards(cards, includeFaceDown) {
-    return (cards || []).filter(function (card) { var def = getCardDefinition(card.cardId); return (includeFaceDown || !card.faceDown) && def && def.type === CardTypes.INSECT; });
+    return (cards || []).filter(function (card) { var def = getInstanceDefinition(card); return (includeFaceDown || !card.faceDown) && def && def.type === CardTypes.INSECT; });
   }
 
   function collectFieldAbilityActions(state, playerId, sourceInstanceId, allowPending) {
     if ((!allowPending && state.pendingEffect) || state.activePlayerId !== playerId || state.phase !== Phases.MAIN_PHASE) { return []; }
     var source = findInZone(state, playerId, ZONES.FIELD, sourceInstanceId);
     if (!source || source.faceDown || source.runtimeFlags && source.runtimeFlags.suppressKeywordSkills || areInsectKeywordSkillsSuppressed(state, source)) { return []; }
-    var definition = getCardDefinition(source.cardId);
+    var definition = getInstanceDefinition(source);
     if (!definition || !definition.isPlayable()) { return []; }
     var actions = [];
     (definition.passiveAbilities || []).forEach(function(ability, index) {
@@ -1535,7 +1541,7 @@
       var effect = ability.effects[0];
       if (effect.type !== 'DEPLOY_MATCHING_HAND_INSECT') { return; }
       var candidates = state.player(playerId).hand.filter(function(card) {
-        var d = getCardDefinition(card.cardId);
+        var d = getInstanceDefinition(card);
         return !card.faceDown && d && d.type === CardTypes.INSECT && d.isPlayable() && d.name === definition.name;
       });
       if (candidates.length) { actions.push({abilityIndex:index,label:ability.name,candidateIds:candidates.map(function(card) { return card.instanceId; })}); }
@@ -1548,7 +1554,7 @@
     var player = state.player(playerId), actions = [];
     player.discard.forEach(function (card) {
       if (card.faceDown) return;
-      var def = getCardDefinition(card.cardId);
+      var def = getInstanceDefinition(card);
       (def && def.passiveAbilities || []).forEach(function (ability, index) {
         if (ability.timing !== 'ACTIVATED_DISCARD' || !def.isPlayable()) return;
         var effect = ability.effects[0];
@@ -1635,7 +1641,7 @@
     var choices = work.replacements || {};
     function printedTrait(card, type) {
       if (areInsectKeywordSkillsSuppressed(state, card)) return false;
-      return (getCardDefinition(card.cardId).passiveAbilities || []).some(function (ability) {
+      return (getInstanceDefinition(card).passiveAbilities || []).some(function (ability) {
         return (ability.effects || []).some(function (e) { return e.type === type; });
       });
     }
@@ -1968,7 +1974,7 @@
       var currentCandidates = getPendingFieldAbilityCandidates(state, pending);
       if (ids.length !== 1 || currentCandidates.indexOf(ids[0]) === -1) { throw new Error('場の特性の使用元または手札の対象が不正です'); }
       var source = findInZone(state, pending.playerId, ZONES.FIELD, c.sourceInstanceId);
-      var ability = getCardDefinition(source.cardId).passiveAbilities[c.abilityIndex], flags = {fieldEntryCause:{kind:'ABILITY',sourceInstanceId:c.sourceInstanceId}};
+      var ability = getInstanceDefinition(source).passiveAbilities[c.abilityIndex], flags = {fieldEntryCause:{kind:'ABILITY',sourceInstanceId:c.sourceInstanceId}};
       if (ability.effects[0].prohibitAttackThisTurn) { flags.attackRestrictions = [{startTurn:state.turnNumber,endTurn:state.turnNumber,whileSourceOnField:false}]; }
       resumeAfterSelection(state, {type:'SERIAL_ZONE_MOVES',moves:[{instanceId:ids[0],sourcePlayerId:pending.playerId,playerId:pending.playerId,from:ZONES.HAND,to:ZONES.FIELD,runtimeFlags:flags}]});
       return;
@@ -1980,7 +1986,7 @@
         return;
       }
       var offering = findInZone(state,c.playerId,c.from,ids[0]);
-      var offeringDef = offering && getCardDefinition(offering.cardId);
+      var offeringDef = offering && getInstanceDefinition(offering);
       if (!offeringDef || (c.cardType && offeringDef.type !== c.cardType)) { throw new Error('供物にできる自分のカードを選んでください'); }
       return moveCard(state,offering.instanceId,c.from,c.to,{playerId:c.playerId});
     }
@@ -2039,7 +2045,7 @@
       var foodFollowUp=ids.length===1&&c.followUpIfColor&&getEffectiveColor(findInZone(state,c.targetPlayerId,ZONES.FOOD,ids[0]),state)===c.followUpIfColor;
       ids.forEach(function(id){setFoodFace(state,findInZone(state,c.targetPlayerId,ZONES.FOOD,id),c.targetFaceDown!==false);});
       if(foodFollowUp){
-        var followUpFoods=state.player(c.targetPlayerId).food.filter(function(card){var definition=!card.faceDown&&getCardDefinition(card.cardId);return definition&&(!c.followUpColor||getEffectiveColor(card,state)===c.followUpColor)&&(!c.followUpCardType||definition.type===c.followUpCardType);});
+        var followUpFoods=state.player(c.targetPlayerId).food.filter(function(card){var definition=!card.faceDown&&getInstanceDefinition(card);return definition&&(!c.followUpColor||getEffectiveColor(card,state)===c.followUpColor)&&(!c.followUpCardType||definition.type===c.followUpCardType);});
         if(followUpFoods.length)createCardSelection(state,{playerId:pending.playerId,options:followUpFoods.map(function(card){return card.instanceId;}),minSelections:0,maxSelections:1,candidateZones:[ZONES.FOOD],selectionPurpose:'FLIP_FOLLOWUP_FOOD',continuation:{type:'FLIP_SELECTED_FOOD',targetPlayerId:c.targetPlayerId,expectedFaceDown:false,targetFaceDown:true,color:c.followUpColor,cardType:c.followUpCardType}});
       }
       return ids;
@@ -2084,7 +2090,7 @@
       // specifically counts their quantity.
       var changingDiscardFaces=c.effect.operation==='SET_FACE'&&c.effect.from===ZONES.DISCARD;
       var colonyHpBefore=changingDiscardFaces?state.player(entryTargetPlayer).field.filter(function(host){
-        var d=!host.faceDown&&getCardDefinition(host.cardId);
+        var d=!host.faceDown&&getInstanceDefinition(host);
         return d&&(d.continuousStatModifiers||[]).some(function(rule){
           return rule.type==='OWN_FACE_DOWN_DISCARD_COUNT'&&(rule.stats||[]).indexOf('HP')!==-1;
         });
@@ -2124,7 +2130,7 @@
     if(c.type==='CHAIN_ATTACHMENT'){
       if(!ids.length)return ids;
       var chainCard=findInZone(state,pending.playerId,ZONES.DISCARD,ids[0]),chainHost=findInZone(state,pending.playerId,ZONES.FIELD,c.hostInstanceId);
-      if(!chainCard||chainCard.faceDown||getCardDefinition(chainCard.cardId).name!==c.name||!chainHost||(chainHost.runtimeFlags.fieldEntrySerial||0)!==c.fieldEntrySerial||!isForcedAttachmentHostLegal(state,pending.playerId,chainCard,chainHost))throw new Error('装着候補が変化しました');
+      if(!chainCard||chainCard.faceDown||getInstanceDefinition(chainCard).name!==c.name||!chainHost||(chainHost.runtimeFlags.fieldEntrySerial||0)!==c.fieldEntrySerial||!isForcedAttachmentHostLegal(state,pending.playerId,chainCard,chainHost))throw new Error('装着候補が変化しました');
       return attachExistingEnhancement(state,pending.playerId,chainCard,chainHost);
     }
     if (c.type === 'ENTRY_DAMAGE') {
@@ -2185,7 +2191,7 @@
       ids.forEach(function(id){var target=findInZone(state,c.targetPlayerId,ZONES.FIELD,id);if(target&&!target.faceDown){destroyInsect(state,id,'EFFECT',c.sourceInstanceId,null,{skipTerritoryDraw:true});}});return ids;
     }
     if(c.type==='RESOLVE_SERIAL_SPELL_DAMAGE'){
-      var source=findAnywhere(state,c.sourceInstanceId),definition=source&&getCardDefinition(source.instance.cardId);
+      var source=findAnywhere(state,c.sourceInstanceId),definition=source&&getInstanceDefinition(source.instance);
       var legal=getSpellTargetsForDefinition(state,c.playerId,definition,c.sourceInstanceId);
       var selected=legal.filter(function(card){return card.instanceId===ids[0];})[0];
       if(!selected)throw new Error('連続ダメージの対象が不正です');
@@ -2195,7 +2201,7 @@
       ids.forEach(function(id){var target=findInZone(state,c.targetPlayerId,ZONES.FIELD,id);if(!target||target.faceDown)throw new Error('ダメージ対象が不正です');applyDamage(state,null,target,c.amount,'SPELL',c.sourceInstanceId,id,{effectId:c.effectType||'DAMAGE_SELECTED',multiplier:1,apVal:c.amount});});return ids;
     }
     if(c.type==='MOVE_DISCARD_TO_BOTTOM_DECK'){
-      ids.forEach(function(id){var card=findInZone(state,c.targetPlayerId,ZONES.DISCARD,id);if(!card||(c.cardType&&(card.faceDown||getCardDefinition(card.cardId).type!==c.cardType)))throw new Error('捨て札のカードを選んでください');moveCard(state,id,ZONES.DISCARD,ZONES.DECK,{playerId:c.targetPlayerId,faceDown:c.faceDown!==false});});return ids;
+      ids.forEach(function(id){var card=findInZone(state,c.targetPlayerId,ZONES.DISCARD,id);if(!card||(c.cardType&&(card.faceDown||getInstanceDefinition(card).type!==c.cardType)))throw new Error('捨て札のカードを選んでください');moveCard(state,id,ZONES.DISCARD,ZONES.DECK,{playerId:c.targetPlayerId,faceDown:c.faceDown!==false});});return ids;
     }
     if(c.type==='RETURN_DESTROYED_HOST_ATTACHMENT'){
       var returnedIds=pending.selectedIds||[],returnedAttachment=returnedIds.length&&findAnywhere(state,returnedIds[0]);
@@ -2304,7 +2310,7 @@
     if (c.type === 'MOVE_SELECTED') {
       ids.forEach(function(id) {
         var card = findInZone(state, pending.playerId, c.from, id);
-        var definition = card && getCardDefinition(card.cardId);
+        var definition = card && getInstanceDefinition(card);
         if (!definition || (c.cardType && definition.type !== c.cardType) ||
             (c.printedCost != null && definition.cost !== c.printedCost) ||
             (c.requiredTag && definition.tags.indexOf(c.requiredTag) === -1)) { throw new Error('移動対象が不正です'); }
@@ -2440,14 +2446,14 @@
     if(effect.type==='MOVE_SELECTED_ZONE_CARDS'){
       var movable=getPlayerZoneArray(state,playerId,effect.from).filter(function(card){
         if(card.faceDown||(effect.excludeSource&&card.instanceId===sourceId))return false;
-        var d=getCardDefinition(card.cardId);
+        var d=getInstanceDefinition(card);
         return d&&(!effect.cardType||d.type===effect.cardType)&&(effect.printedCostMaximum==null||d.cost<=effect.printedCostMaximum)&&(!effect.nameSubstrings||effect.nameSubstrings.some(function(part){return d.name.indexOf(part)!==-1;}));
       });
       return {options:movable,exactSelections:effect.exactSelections,minSelections:effect.minSelections,maxSelections:effect.maxSelections,zones:[effect.from]};
     }
     if(effect.type==='REVIVE_MATCHING_LARVA'){
-      var adultNames={};insectCards(player.field).forEach(function(card){var name=getCardDefinition(card.cardId).name;if(!name.endsWith('（幼虫）'))adultNames[name]=true;});
-      var larvae=insectCards(player.discard).filter(function(card){var name=getCardDefinition(card.cardId).name;return name.endsWith('（幼虫）')&&adultNames[name.slice(0,-4)];});
+      var adultNames={};insectCards(player.field).forEach(function(card){var name=getInstanceDefinition(card).name;if(!name.endsWith('（幼虫）'))adultNames[name]=true;});
+      var larvae=insectCards(player.discard).filter(function(card){var name=getInstanceDefinition(card).name;return name.endsWith('（幼虫）')&&adultNames[name.slice(0,-4)];});
       return {options:larvae,exactSelections:1,zones:[ZONES.DISCARD]};
     }
     if(effect.type==='EXCHANGE_OPPONENT_FIELD_FOOD'){
@@ -2455,13 +2461,13 @@
       return {options:oppField.concat(oppFood),groups:[oppField.map(function(c){return c.instanceId;}),oppFood.map(function(c){return c.instanceId;})],exactSelections:2,zones:[ZONES.FIELD,ZONES.FOOD]};
     }
     if(effect.type==='RETURN_OWN_FOOD_CARDS'){
-      var returnable=player.food.filter(function(card){var d=!card.faceDown&&getCardDefinition(card.cardId);return d&&(!effect.cardType||d.type===effect.cardType);});
+      var returnable=player.food.filter(function(card){var d=!card.faceDown&&getInstanceDefinition(card);return d&&(!effect.cardType||d.type===effect.cardType);});
       return {options:returnable,minSelections:effect.minSelections,maxSelections:Math.min(effect.maxSelections,returnable.length),zones:[ZONES.FOOD]};
     }
     if(effect.type==='ATTACH_OWN_FOOD_ENHANCEMENTS'){
       var hosts=insectCards(player.field).filter(function(host){return isSpellSelectionTargetLegal(state,playerId,host);});
       var foodEnhancements=player.food.filter(function(card){return isEnhancementEligibleForForcedAttach(state,playerId,card)&&hosts.some(function(host){return isForcedAttachmentHostLegal(state,playerId,card,host);});});
-      var firstAttachments=foodEnhancements.filter(function(card){var def=getCardDefinition(card.cardId);return !(def.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';})||getOwnAttachments(state,playerId,card.instanceId).length>0;});
+      var firstAttachments=foodEnhancements.filter(function(card){var def=getInstanceDefinition(card);return !(def.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';})||getOwnAttachments(state,playerId,card.instanceId).length>0;});
       foodEnhancements=firstAttachments.concat(foodEnhancements.filter(function(card){return firstAttachments.indexOf(card)===-1;}));
       return {options:firstAttachments.length?foodEnhancements:[],firstSelectionOptions:firstAttachments.map(function(card){return card.instanceId;}),minSelections:effect.minSelections,maxSelections:Math.min(effect.maxSelections,foodEnhancements.length),zones:[ZONES.FOOD]};
     }
@@ -2478,12 +2484,12 @@
     if (effect.type === 'EXCHANGE_MATCHING_FORM') {
       var combinations = [], candidates = [];
       insectCards(player[effect.firstZone.toLowerCase()]).forEach(function(first) {
-        var name = getCardDefinition(first.cardId).name;
+        var name = getInstanceDefinition(first).name;
         if (!name.endsWith(effect.nameSuffix)) { return; }
         var otherName = name.slice(0, -effect.nameSuffix.length);
         // The owner can identify cards in hand even if a territory draw left faceDown set.
         insectCards(player[effect.secondZone.toLowerCase()], effect.secondZone === ZONES.HAND).forEach(function(second) {
-          if (getCardDefinition(second.cardId).name !== otherName) { return; }
+          if (getInstanceDefinition(second).name !== otherName) { return; }
           combinations.push([first.instanceId, second.instanceId]);
           [first, second].forEach(function(card) { if (candidates.indexOf(card) === -1) { candidates.push(card); } });
         });
@@ -2498,7 +2504,7 @@
     if (effect.type === 'EXCHANGE_INSECTS') {
       var firstGroup=insectCards(player[effect.firstZone.toLowerCase()]), secondGroup=insectCards(player[effect.secondZone.toLowerCase()]);
       if(effect.requireSameCost){
-        var exchangePairs=[];firstGroup.forEach(function(first){secondGroup.forEach(function(second){if(getCardDefinition(first.cardId).cost===getCardDefinition(second.cardId).cost)exchangePairs.push([first.instanceId,second.instanceId]);});});
+        var exchangePairs=[];firstGroup.forEach(function(first){secondGroup.forEach(function(second){if(getInstanceDefinition(first).cost===getInstanceDefinition(second).cost)exchangePairs.push([first.instanceId,second.instanceId]);});});
         return {options:firstGroup.concat(secondGroup).filter(function(card){return exchangePairs.some(function(pair){return pair.indexOf(card.instanceId)!==-1;});}),exactSelections:2,allowedCombinations:exchangePairs,zones:[effect.firstZone,effect.secondZone]};
       }
       return { options:firstGroup.concat(secondGroup),groups:[firstGroup.map(function(c){return c.instanceId;}),secondGroup.map(function(c){return c.instanceId;})],exactSelections:2,zones:[effect.firstZone,effect.secondZone] };
@@ -2519,7 +2525,7 @@
       return {options:hiddenFood,minSelections:effect.minSelections,maxSelections:effect.maxSelections,zones:[ZONES.FOOD]};
     }
     if(effect.type==='SUMMON_HAND_BY_FAMILY_SUFFIX'){
-      var familyCandidates=insectCards(player.hand).filter(function(card){return getCardDefinition(card.cardId).tags.some(function(tag){return tag.slice(-effect.familySuffix.length)===effect.familySuffix;});});
+      var familyCandidates=insectCards(player.hand).filter(function(card){return getInstanceDefinition(card).tags.some(function(tag){return tag.slice(-effect.familySuffix.length)===effect.familySuffix;});});
       return {options:familyCandidates,minSelections:effect.minSelections,maxSelections:effect.maxSelections,zones:[ZONES.HAND]};
     }
     return null;
@@ -2558,19 +2564,19 @@
         candidates = state.player(playerId).field.filter(function (card) { return !card.faceDown; });
       } else if (effect.target === 'OWN_FOOD') {
         candidates = state.player(playerId).food.filter(function (card) {
-          var foodDef = getCardDefinition(card.cardId);
+          var foodDef = getInstanceDefinition(card);
           return !card.faceDown && foodDef && (!effect.cardTypes || effect.cardTypes.indexOf(foodDef.type) !== -1);
         });
       } else if (effect.target === 'OWN_DISCARD_INSECT') {
         candidates = isDiscardRevivalBlocked(state) ? [] : insectCards(state.player(playerId).discard);
       } else if (effect.target === 'OWN_FOOD_INSECT') {
-        candidates = state.player(playerId).food.filter(function (card) { var d = getCardDefinition(card.cardId); return !card.faceDown && d && d.type === CardTypes.INSECT; });
+        candidates = state.player(playerId).food.filter(function (card) { var d = getInstanceDefinition(card); return !card.faceDown && d && d.type === CardTypes.INSECT; });
       } else if (effect.target === 'OWN_HAND_INSECT') {
-        candidates = state.player(playerId).hand.filter(function (card) { var d = getCardDefinition(card.cardId); return (!effect.excludeSource || card.instanceId !== handInstanceId) && d && d.type === CardTypes.INSECT; });
+        candidates = state.player(playerId).hand.filter(function (card) { var d = getInstanceDefinition(card); return (!effect.excludeSource || card.instanceId !== handInstanceId) && d && d.type === CardTypes.INSECT; });
       }
       if(effect.requiredSkillNameSubstring){
         candidates=candidates.filter(function(card){
-          var skills=getEffectiveAttackSkills(state,card),definition=getCardDefinition(card.cardId);
+          var skills=getEffectiveAttackSkills(state,card),definition=getInstanceDefinition(card);
           if(!(card.runtimeFlags&&card.runtimeFlags.suppressKeywordSkills)&&!areInsectKeywordSkillsSuppressed(state,card)){
             skills=skills.concat((definition&&definition.skills||[]).filter(function(skill){return skill.timing!=='ATTACK';}),definition&&definition.passiveAbilities||[]);
           }
@@ -2578,7 +2584,7 @@
         });
       }
     });
-    if((def.cardEffects||[]).some(function(effect){return effect.printedCostPayment;})){var budget=state.player(playerId).availableCost-getEffectiveCardCost(state,playerId,def);candidates=candidates.filter(function(card){return getCardDefinition(card.cardId).cost<=budget;});}
+    if((def.cardEffects||[]).some(function(effect){return effect.printedCostPayment;})){var budget=state.player(playerId).availableCost-getEffectiveCardCost(state,playerId,def);candidates=candidates.filter(function(card){return getInstanceDefinition(card).cost<=budget;});}
     if((def.cardEffects||[]).some(function(effect){return effect.requireDestinationOwner;})){candidates=candidates.filter(function(card){var holder=findAnywhere(state,card.instanceId);return holder&&card.ownerId===holder.playerId;});}
     candidates=candidates.filter(function (card) {
       return isSpellSelectionTargetLegal(state, playerId, card);
@@ -2601,7 +2607,7 @@
   function hasPassiveEffect(state,card, type) {
     if (!card || card.faceDown) { return false; }
     if(card.runtimeFlags&&card.runtimeFlags.suppressKeywordSkills||areInsectKeywordSkillsSuppressed(state,card)){return false;}
-    var def = getCardDefinition(card.cardId);
+    var def = getInstanceDefinition(card);
     return (def && def.passiveAbilities || []).some(function (ability) {
       return !isDestructionKeywordBlocked(state,card,ability)&&(ability.effects || []).some(function (effect) {
         return effect.type === type && (!effect.requiresAttachment || (card.attachments||[]).length>0) &&
@@ -2645,7 +2651,7 @@
     if(!hasPassiveEffect(state,target,'PREVENT_OPPONENT_SPELL_DAMAGE_AND_DESTRUCTION'))return false;
     var targetHolder=findAnywhere(state,target.instanceId),sourceHolder=findAnywhere(state,sourceInstanceId);
     if(!targetHolder||!sourceHolder||targetHolder.playerId===sourceHolder.playerId)return false;
-    var def=getCardDefinition(target.cardId);
+    var def=getInstanceDefinition(target);
     return (def.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='PREVENT_OPPONENT_SPELL_DAMAGE_AND_DESTRUCTION'&&
       state.turnNumber===(effect.nextOpponentTurn ? target.runtimeFlags.nextOpponentTurnAfterEntry : target.enteredFieldTurn+effect.turnAfterEntry)&&
       (!effect.requiredFood || state.player(targetHolder.playerId).food.filter(function(food){return !food.faceDown && getEffectiveColor(food,state)===effect.requiredFood.color;}).length>=effect.requiredFood.minimum);});});
@@ -2672,7 +2678,7 @@
     // One spell may change multiple stats on the same insect.
     var firstStatTargets = new Set();
     function applySpellStat(target, modifier) {
-      var multiplier = getCardDefinition(target.cardId).firstSpellStatMultiplier;
+      var multiplier = getInstanceDefinition(target).firstSpellStatMultiplier;
       if (multiplier && !areInsectKeywordSkillsSuppressed(state,target)) {
         if (!target.runtimeFlags.receivedFirstSpellStat) {
           target.runtimeFlags.receivedFirstSpellStat = true;
@@ -2907,7 +2913,7 @@
         var selected = chosenIds.map(function(id){return findInZone(state,playerId,effect.from,id);});
         if (!selected.length || selected.some(function(c){return !c || c.faceDown;})) throw new Error('移動対象が不正です');
         var firstColor=getEffectiveColor(selected[0],state);
-        if (selected.some(function(c){var d=getCardDefinition(c.cardId);return d.type!==CardTypes.INSECT||getEffectiveColor(c,state)!==firstColor;})) throw new Error('同じ色の虫を選択してください');
+        if (selected.some(function(c){var d=getInstanceDefinition(c);return d.type!==CardTypes.INSECT||getEffectiveColor(c,state)!==firstColor;})) throw new Error('同じ色の虫を選択してください');
         resumeAfterSelection(state, {
           type: 'SERIAL_ZONE_MOVES',
           moves: selected.map(function(c) {
@@ -2926,7 +2932,7 @@
         chosenIds.forEach(function(id){var food=findInZone(state,playerId,ZONES.FOOD,id);if(!food||!food.faceDown)throw new Error('裏向きの自分のエサを選んでください');food.faceDown=false;});
       }
       if(effect.type==='SUMMON_HAND_BY_FAMILY_SUFFIX'){
-        var serial=chosenIds.map(function(id){var card=findInZone(state,playerId,ZONES.HAND,id),cardDef=card&&getCardDefinition(card.cardId);if(!cardDef||cardDef.type!==CardTypes.INSECT||!cardDef.tags.some(function(tag){return tag.slice(-effect.familySuffix.length)===effect.familySuffix;}))throw new Error('対象の科の虫を選んでください');var flags=spellEntryFlags(state,playerId,instance);if(effect.destroyAtEndTurn)flags.destroyAtEndTurn=state.turnNumber;return {instanceId:id,sourcePlayerId:playerId,playerId:playerId,from:ZONES.HAND,to:ZONES.FIELD,runtimeFlags:flags};});
+        var serial=chosenIds.map(function(id){var card=findInZone(state,playerId,ZONES.HAND,id),cardDef=card&&getInstanceDefinition(card);if(!cardDef||cardDef.type!==CardTypes.INSECT||!cardDef.tags.some(function(tag){return tag.slice(-effect.familySuffix.length)===effect.familySuffix;}))throw new Error('対象の科の虫を選んでください');var flags=spellEntryFlags(state,playerId,instance);if(effect.destroyAtEndTurn)flags.destroyAtEndTurn=state.turnNumber;return {instanceId:id,sourcePlayerId:playerId,playerId:playerId,from:ZONES.HAND,to:ZONES.FIELD,runtimeFlags:flags};});
         resumeAfterSelection(state,{type:'SERIAL_ZONE_MOVES',moves:serial});
       }
       if(effect.type==='EACH_PLAYER_DISCARD_DOWN_TO'){
@@ -2951,7 +2957,7 @@
         var first=findInZone(state,playerId,effect.firstZone,chosenIds[0])||findInZone(state,playerId,effect.firstZone,chosenIds[1]);
         var second=findInZone(state,playerId,effect.secondZone,chosenIds[0])||findInZone(state,playerId,effect.secondZone,chosenIds[1]);
         if(!first||!second) throw new Error('各ゾーンから1枚ずつ選択してください');
-        var fd=getCardDefinition(first.cardId), sd=getCardDefinition(second.cardId);
+        var fd=getInstanceDefinition(first), sd=getInstanceDefinition(second);
         if(fd.type!==CardTypes.INSECT||sd.type!==CardTypes.INSECT||(effect.requireSameCost&&fd.cost!==sd.cost)) throw new Error('交換条件を満たしていません');
         batchMoveCards(state,[{instanceId:first.instanceId,from:effect.firstZone,to:effect.secondZone,playerId:playerId,runtimeFlags:effect.secondZone===ZONES.FIELD?spellEntryFlags(state,playerId,instance):null},{instanceId:second.instanceId,from:effect.secondZone,to:effect.firstZone,playerId:playerId,runtimeFlags:effect.firstZone===ZONES.FIELD?spellEntryFlags(state,playerId,instance):null}]);
         first.attackedThisTurn=effect.enteringCannotAttackThisTurn===true;
@@ -3001,7 +3007,7 @@
         resumeAfterSelection(state,{type:'DESTROY_VISIBLE_SEQUENCE',instanceIds:allVisible,sourceInstanceId:instance.instanceId,afterResolution:{type:'END_ACTIVE_TURN'}});
       }
       if(effect.type==='RETURN_OWN_FOOD_CARDS'){
-        chosenIds.forEach(function(id){var card=findInZone(state,playerId,ZONES.FOOD,id),cardDef=card&&getCardDefinition(card.cardId);if(!card||card.faceDown||(effect.cardType&&cardDef.type!==effect.cardType))throw new Error('エサ場の対象が不正です');moveCard(state,id,ZONES.FOOD,ZONES.HAND,{playerId:playerId});});
+        chosenIds.forEach(function(id){var card=findInZone(state,playerId,ZONES.FOOD,id),cardDef=card&&getInstanceDefinition(card);if(!card||card.faceDown||(effect.cardType&&cardDef.type!==effect.cardType))throw new Error('エサ場の対象が不正です');moveCard(state,id,ZONES.FOOD,ZONES.HAND,{playerId:playerId});});
       }
       if(effect.type==='RETURN_OWN_FOOD_AND_SELF_TO_FOOD'){
         var returnedFood=findInZone(state,playerId,ZONES.FOOD,chosenTargetInstanceId);if(!returnedFood||returnedFood.faceDown)throw new Error('表向きの自分のエサを選んでください');moveCard(state,returnedFood.instanceId,ZONES.FOOD,ZONES.HAND,{playerId:playerId});finalZone=ZONES.FOOD;instance.runtimeFlags=instance.runtimeFlags||{};instance.runtimeFlags.foodCostSuppressedTurn=state.turnNumber;
@@ -3019,8 +3025,8 @@
       }
       if(effect.type==='DAMAGE_AND_CHAIN_SAME_NAME'){
         var firstChain=findInZone(state,state.opponentOf(playerId),ZONES.FIELD,chosenTargetInstanceId);if(!firstChain||firstChain.faceDown)throw new Error('相手の虫を選んでください');
-        var chainName=getCardDefinition(firstChain.cardId).name;applyDamage(state,instance,firstChain,effect.amount,'SPELL',instance.instanceId,firstChain.instanceId,{effectId:effect.type,multiplier:1,apVal:effect.amount});
-        var chainCandidates=state.player(state.opponentOf(playerId)).field.filter(function(card){return !card.faceDown&&card.instanceId!==chosenTargetInstanceId&&getCardDefinition(card.cardId).name===chainName;});
+        var chainName=getInstanceDefinition(firstChain).name;applyDamage(state,instance,firstChain,effect.amount,'SPELL',instance.instanceId,firstChain.instanceId,{effectId:effect.type,multiplier:1,apVal:effect.amount});
+        var chainCandidates=state.player(state.opponentOf(playerId)).field.filter(function(card){return !card.faceDown&&card.instanceId!==chosenTargetInstanceId&&getInstanceDefinition(card).name===chainName;});
         if(chainCandidates.length){createCardSelection(state,{playerId:playerId,options:chainCandidates.map(function(card){return card.instanceId;}),minSelections:0,maxSelections:1,candidateZones:[ZONES.FIELD],selectionPurpose:'CHAIN_SAME_NAME_DAMAGE',continuation:{type:'DAMAGE_SELECTED',targetPlayerId:state.opponentOf(playerId),sourceInstanceId:instance.instanceId,amount:effect.amount,effectType:effect.type}});}
       }
       if(effect.type==='DESTROY_OWN_ATTACHMENT_TO_MOVE_SELF'){
@@ -3187,7 +3193,7 @@
     // retain their pre-commit cancellation/error behavior when no counter exists.
     var deferredVariablePayment=!!variableCostEffect&&(getActiveUseCounters(state,playerId,CardTypes.SPELL).length>0||state.player(state.opponentOf(playerId)).field.some(function(watcher){
       if(watcher.faceDown||areInsectKeywordSkillsSuppressed(state,watcher))return false;
-      return (getCardDefinition(watcher.cardId).passiveAbilities||[]).some(function(ability){return ability.timing==='ON_OPPONENT_SPELL_USED'&&(ability.effects||[]).some(function(effect){return effect.type==='DESTROY_SELF_AND_COUNTER_SPELL'&&(effect.maxPrintedCost==null||def.cost<=effect.maxPrintedCost);});});
+      return (getInstanceDefinition(watcher).passiveAbilities||[]).some(function(ability){return ability.timing==='ON_OPPONENT_SPELL_USED'&&(ability.effects||[]).some(function(effect){return effect.type==='DESTROY_SELF_AND_COUNTER_SPELL'&&(effect.maxPrintedCost==null||def.cost<=effect.maxPrintedCost);});});
     }));
     if(variableCostEffect&&!deferredVariablePayment&&spellOptions.variablePayment!=null){
       var additionalPayment=spellOptions.variablePayment;
@@ -3255,7 +3261,7 @@
     scheduledCounters.forEach(function(counter){spellUseTriggers.push({playerId:counter.controllerId,label:getCardDefinition(counter.sourceCardId).name,continuation:{type:'COUNTER_COMMITTED_SPELL',playerId:playerId,sourceInstanceId:held.instanceId}});});
     state.player(state.opponentOf(playerId)).field.forEach(function(watcher){
       if(watcher.faceDown||areInsectKeywordSkillsSuppressed(state,watcher))return;
-      var watcherDef=getCardDefinition(watcher.cardId);
+      var watcherDef=getInstanceDefinition(watcher);
       (watcherDef&&watcherDef.passiveAbilities||[]).filter(function(ability){return ability.timing==='ON_OPPONENT_SPELL_USED';}).forEach(function(ability){
         (ability.effects||[]).filter(function(effect){return effect.type==='DESTROY_SELF';}).forEach(function(){spellUseTriggers.push({playerId:watcher.controllerId||watcher.ownerId,label:watcherDef.name+'／'+ability.name,continuation:{type:'DESTROY_ENTRY_WATCHER',sourceInstanceId:watcher.instanceId,fieldEntrySerial:watcher.runtimeFlags.fieldEntrySerial||0}});});
         (ability.effects||[]).filter(function(effect){return effect.type==='DESTROY_SELF_AND_COUNTER_SPELL'&&(effect.maxPrintedCost==null||def.cost<=effect.maxPrintedCost);}).forEach(function(){
@@ -3331,7 +3337,7 @@
   }
 
   // ---- 強化カード使用 ----
-  function matchesAttachmentHostDefinition(state,attachmentDef,host){var hostDef=getCardDefinition(host.cardId);if(!attachmentDef||!hostDef||hostDef.type!==CardTypes.INSECT)return false;if(attachmentDef.attachmentHostColor&&String(getEffectiveColor(host)||'').toUpperCase()!==String(attachmentDef.attachmentHostColor).toUpperCase())return false;if(attachmentDef.requiresLarvaHost&&!/[（(]幼虫[）)]/.test(String(hostDef.name||'')))return false;if(attachmentDef.requiresEffectlessHostSkills){
+  function matchesAttachmentHostDefinition(state,attachmentDef,host){var hostDef=getInstanceDefinition(host);if(!attachmentDef||!hostDef||hostDef.type!==CardTypes.INSECT)return false;if(attachmentDef.attachmentHostColor&&String(getEffectiveColor(host)||'').toUpperCase()!==String(attachmentDef.attachmentHostColor).toUpperCase())return false;if(attachmentDef.requiresLarvaHost&&!/[（(]幼虫[）)]/.test(String(hostDef.name||'')))return false;if(attachmentDef.requiresEffectlessHostSkills){
       if(!areInsectKeywordSkillsSuppressed(state,host)){
         var playerId=host.controllerId||host.ownerId;
         if((hostDef.passiveAbilities||[]).some(function(ability){return !hasFoodTraitAura(state,playerId,ability.name);}) ||
@@ -3363,7 +3369,7 @@
       return effect.type === 'OPTIONAL_RETURN_ATTACHMENT_ON_HOST_ATTACK_DESTRUCTION';
     });
   }
-  function activeAttachmentLimit(state,host){var def=getCardDefinition(host.cardId);if(def.attachmentLimitRequiresTrait&&(areInsectKeywordSkillsSuppressed(state,host)||(host.runtimeFlags&&host.runtimeFlags.suppressKeywordSkills)))return null;return def.attachmentLimit;}
+  function activeAttachmentLimit(state,host){var def=getInstanceDefinition(host);if(def.attachmentLimitRequiresTrait&&(areInsectKeywordSkillsSuppressed(state,host)||(host.runtimeFlags&&host.runtimeFlags.suppressKeywordSkills)))return null;return def.attachmentLimit;}
 
   function isDiscardRevivalBlocked(state) { return global.isDiscardRevivalBlocked(state); }
   function getPendingBatchEnhancementStatus(state){
@@ -3374,7 +3380,7 @@
       var freeTargets=freeOptions?freeOptions.targetIds.filter(function(id){return p.options.indexOf(id)!==-1;}):[];
       return {cancelKind:'CARD_USE',candidateIds:freeTargets,canContinue:!!(grant&&freeOptions.legal&&freeTargets.length)};
     }
-    var source=findInZone(state,p.playerId,c.type==='REVIVE_TERRITORY_ENHANCEMENT'?ZONES.RESOLVING:ZONES.HAND,c.sourceInstanceId),def=source&&getCardDefinition(source.cardId);
+    var source=findInZone(state,p.playerId,c.type==='REVIVE_TERRITORY_ENHANCEMENT'?ZONES.RESOLVING:ZONES.HAND,c.sourceInstanceId),def=source&&getInstanceDefinition(source);
     if(p.selectionPurpose==='ENHANCEMENT_ALLY_REFERENCE'){
       var donors=getAllyReferenceCandidates(state,p.playerId,c);
       return {cancelKind:'CARD_USE',candidateIds:donors.map(function(card){return card.instanceId;}),canContinue:!!(donors.length&&def&&state.player(p.playerId).availableCost>=getEffectiveCardCost(state,p.playerId,def))};
@@ -3397,7 +3403,7 @@
   global.getPendingBatchEnhancementStatus=getPendingBatchEnhancementStatus;
   global.cancelPendingBatchTerritoryEnhancement=cancelPendingBatchTerritoryEnhancement;
   function requiresAllyReference(definition) {
-    return definition && (definition.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_SELECTED_ALLY_COLOR';});
+    return definition && (definition.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_SELECTED_ALLY_COLOR'||effect.type==='COPY_SELECTED_ALLY_PRINTED_CHARACTERISTICS';});
   }
 
   function getAllyReferenceCandidates(state, playerId, c) {
@@ -3410,7 +3416,7 @@
 
   function getEnhancementTargetCandidates(state, playerId, sourceId) {
     var source = findInZone(state, playerId, ZONES.HAND, sourceId);
-    var definition = source && getCardDefinition(source.cardId);
+    var definition = source && getInstanceDefinition(source);
     if (!definition || definition.type !== CardTypes.ENHANCEMENT) { return []; }
     if (requiresAllyReference(definition) && insectCards(state.player(playerId).field).length<2) return [];
     var trackedRevival=(definition.enhancementEffects||[]).some(function(effect){return effect.type==='REVIVE_TWO_TRACKED_INSECTS';});
@@ -3420,7 +3426,7 @@
     if(discardSummons&&isDiscardRevivalBlocked(state))return [];
     var summons = (definition.enhancementEffects || []).some(function(effect) { return effect.type === 'SUMMON_ATTACHED_FROM_HAND'; });
     return insectCards(state.player(playerId)[discardSummons?'discard':summons ? 'hand' : 'field']).filter(function(card){
-      var hostDef=getCardDefinition(card.cardId);
+      var hostDef=getInstanceDefinition(card);
       if(discardSummons && discardSummons.maxPrintedCost!=null && hostDef.cost>discardSummons.maxPrintedCost)return false;
       var limit=activeAttachmentLimit(state,card);return matchesAttachmentHostDefinition(state,definition,card)&&(limit==null || (card.attachments||[]).length<limit);
     });
@@ -3440,7 +3446,7 @@
     if(effects.some(function(effect){return effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';})&&!getOwnAttachments(state,playerId,attachment.instanceId).length){
       var canFollowFoodSource=state.player(playerId).food.some(function(candidate){
         if(candidate===attachment||candidate.faceDown)return false;
-        var candidateDef=getCardDefinition(candidate.cardId),candidateEffects=candidateDef&&candidateDef.enhancementEffects||[];
+        var candidateDef=getInstanceDefinition(candidate),candidateEffects=candidateDef&&candidateDef.enhancementEffects||[];
         return candidateDef&&candidateDef.type===CardTypes.ENHANCEMENT&&!candidateEffects.some(function(effect){return effect.type==='REVIVE_TWO_TRACKED_INSECTS'||effect.type==='SUMMON_ATTACHED_FROM_DISCARD'||effect.type==='SUMMON_ATTACHED_FROM_HAND'||effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';});
       });
       if(!canFollowFoodSource)return false;
@@ -3451,13 +3457,13 @@
   function isForcedAttachmentHostLegal(state,playerId,attachment,host){
     if(requiresAllyReference(getCardDefinition(attachment.cardId))&&!findAttachment(state,attachment.instanceId))return false;
     if(!host||host.faceDown||!matchesAttachmentHostDefinition(state,getCardDefinition(attachment.cardId),host))return false;
-    var hostDef=getCardDefinition(host.cardId);
+    var hostDef=getInstanceDefinition(host);
     var limit=activeAttachmentLimit(state,host);return limit==null||(host.attachments||[]).length<limit;
   }
 
   function setCopiedEnhancementSource(state,copy,source){
     var sourceHost=findAttachment(state,source.instanceId).host;
-    var copiedDef=getCardDefinition(source.cardId);copy.runtimeFlags=copy.runtimeFlags||{};
+    var copiedDef=getInstanceDefinition(source);copy.runtimeFlags=copy.runtimeFlags||{};
     copy.runtimeFlags.copiedEnhancementSourceId=source.instanceId;
     copy.runtimeFlags.copiedStatEffects=(copiedDef.enhancementEffects||[]).filter(function(effect){return effect.type==='STAT_MODIFIER'&&(effect.stat==='AP'||effect.stat==='HP');}).map(function(effect){return {stat:effect.stat,amount:attachmentStatAmount(state,sourceHost,effect)};});
   }
@@ -3465,7 +3471,7 @@
   function getEntryAttachmentCandidates(state,playerId,host,effect){
     return getPlayerZoneArray(state,playerId,effect.from).filter(function(card){
       if (effect.from === ZONES.DISCARD && card.faceDown) return false;
-      var definition=getCardDefinition(card.cardId);
+      var definition=getInstanceDefinition(card);
       if(!definition||definition.type!==CardTypes.ENHANCEMENT||effect.maxPrintedCost!=null&&definition.cost>effect.maxPrintedCost)return false;
       if(!isEnhancementEligibleForForcedAttach(state,playerId,card)||!isForcedAttachmentHostLegal(state,playerId,card,host))return false;
       if((definition.enhancementEffects||[]).some(function(e){return e.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';})&&!getOwnAttachments(state,playerId,card.instanceId).length)return false;
@@ -3488,7 +3494,7 @@
     var jobs=(definition.enhancementEffects||[]).filter(function(effect){return effect.timing==='ON_ATTACH'||(!transfer&&effect.timing==='ON_ENTER_FIELD');}).map(function(effect){return {playerId:playerId,label:definition.name,continuation:{type:'FIELD_ENTRY_EFFECT',playerId:playerId,sourceInstanceId:attachment.instanceId,optional:!!effect.optional,effect:effect}};});
     var holder=findAttachment(state,attachment.instanceId),host=holder&&holder.host;
     if(host&&!host.faceDown&&!areInsectKeywordSkillsSuppressed(state,host)){
-      var hostDefinition=getCardDefinition(host.cardId);
+      var hostDefinition=getInstanceDefinition(host);
       (hostDefinition.passiveAbilities||[]).filter(function(ability){return ability.timing==='ON_HOST_ATTACHMENT';}).forEach(function(ability){
         jobs.push({playerId:holder.playerId,label:hostDefinition.name+'〈'+ability.name+'〉',continuation:{type:'SEQUENCE',steps:(ability.effects||[]).map(function(effect){return {type:'FIELD_ENTRY_EFFECT',playerId:holder.playerId,sourceInstanceId:host.instanceId,optional:!!ability.optional,effect:effect};})}});
       });
@@ -3523,7 +3529,7 @@
 
   function transferExistingEnhancement(state,playerId,holder,destination){
     if(!canTransferExistingEnhancement(state,playerId,holder,destination))throw new Error('付け替え対象が不正です');
-    var def=getCardDefinition(holder.instance.cardId),isCopy=def&&(def.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';});
+    var def=getInstanceDefinition(holder.instance),isCopy=def&&(def.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';});
     var availableSources=isCopy?getOwnAttachments(state,playerId,holder.instance.instanceId):[];
     if(isCopy&&!availableSources.length)throw new Error('コピー元にできる強化カードがありません');
     var oldSourceMax=calculateMaxHp(holder.host,state),oldDestinationMax=calculateMaxHp(destination,state);
@@ -3544,7 +3550,7 @@
   function canTransferExistingEnhancement(state,playerId,holder,destination){
     var destinationHolder=destination&&findAnywhere(state,destination.instanceId);
     if(!holder||holder.playerId!==playerId||!destinationHolder||destinationHolder.playerId!==playerId||destinationHolder.zone!==ZONES.FIELD||destination===holder.host||!isForcedAttachmentHostLegal(state,playerId,holder.instance,destination))return false;
-    var definition=getCardDefinition(holder.instance.cardId),copy=(definition&&definition.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';});
+    var definition=getInstanceDefinition(holder.instance),copy=(definition&&definition.enhancementEffects||[]).some(function(effect){return effect.type==='COPY_ENHANCEMENT_STATS_TRACK_SOURCE';});
     return !copy||getOwnAttachments(state,playerId,holder.instance.instanceId).length>0;
   }
 
@@ -3572,7 +3578,7 @@
   // chosenColor: COLOR_OVERRIDE系の場合、'RED' | 'BLUE' | 'GREEN' を指定
   function getPendingEnhancementPaymentStatus(state){
     var pending=state.pendingEffect;if(!pending||pending.selectionPurpose!=='ENHANCEMENT_FOOD_PAYMENT')return null;
-    var c=pending.continuation,source=findInZone(state,pending.playerId,ZONES.HAND,c.sourceInstanceId),definition=source&&getCardDefinition(source.cardId),ids=state.player(pending.playerId).food.filter(function(card){return !card.faceDown&&(!pending.exactSelections||pending.options.indexOf(card.instanceId)!==-1);}).map(function(card){return card.instanceId;}),cost=definition&&getEffectiveCardCost(state,pending.playerId,definition,{targetInstanceId:c.targetInstanceId,foodPaymentCount:pending.type==='CARD_SELECTION'?pending.exactSelections:undefined});
+    var c=pending.continuation,source=findInZone(state,pending.playerId,ZONES.HAND,c.sourceInstanceId),definition=source&&getInstanceDefinition(source),ids=state.player(pending.playerId).food.filter(function(card){return !card.faceDown&&(!pending.exactSelections||pending.options.indexOf(card.instanceId)!==-1);}).map(function(card){return card.instanceId;}),cost=definition&&getEffectiveCardCost(state,pending.playerId,definition,{targetInstanceId:c.targetInstanceId,foodPaymentCount:pending.type==='CARD_SELECTION'?pending.exactSelections:undefined});
     return {candidateIds:ids,canContinue:!!(source&&definition&&getEnhancementTargetCandidates(state,pending.playerId,source.instanceId).some(function(card){return card.instanceId===c.targetInstanceId;})&&ids.length>=(pending.exactSelections||0)&&cost<=state.player(pending.playerId).availableCost)};
   }
   function cancelPendingEnhancementPayment(state,playerId){var pending=state.pendingEffect;if(!pending||pending.playerId!==playerId||pending.selectionPurpose!=='ENHANCEMENT_FOOD_PAYMENT')throw new Error('取り消せる支払いではありません');state.pendingEffect=null;if(state.freeCardUse&&state.freeCardUse.sourceInstanceId===pending.continuation.sourceInstanceId)state.freeCardUse=null;resumeAfterSelection(state,pending.afterResolution);return true;}
@@ -3628,7 +3634,7 @@
     }
     if(trackedRevival){
       var trackedIds=enhancementOptions.trackedIds||[];
-      if(trackedIds.length!==2||trackedIds.indexOf(targetInstanceId)===-1||trackedIds.some(function(id){var card=findInZone(state,playerId,ZONES.DISCARD,id),cardDef=card&&getCardDefinition(card.cardId);return !cardDef||cardDef.type!==CardTypes.INSECT;}))throw new Error('捨て札の虫2つと装着先を選んでください');
+      if(trackedIds.length!==2||trackedIds.indexOf(targetInstanceId)===-1||trackedIds.some(function(id){var card=findInZone(state,playerId,ZONES.DISCARD,id),cardDef=card&&getInstanceDefinition(card);return !cardDef||cardDef.type!==CardTypes.INSECT;}))throw new Error('捨て札の虫2つと装着先を選んでください');
       endEquipmentAttackWindow(state);
       player.availableCost-=enhancementCost;
       if(counterPaidEnhancement(state,playerId,held,targetInstanceId))return held;
@@ -3727,7 +3733,12 @@
     held.zone = ZONES.FIELD;
     if (!target.attachments) { target.attachments = []; }
     var previousMaxHp = calculateMaxHp(target, state);
-    if(reference)held.chosenColor=getEffectiveColor(reference);
+    if(reference){
+      if(def.enhancementEffects.some(function(effect){return effect.type==='COPY_SELECTED_ALLY_PRINTED_CHARACTERISTICS';})){
+        held.runtimeFlags.mirrorReference={id:reference.instanceId,entry:reference.runtimeFlags.fieldEntrySerial||0,cardId:reference.cardId};
+        held.chosenColor=getCardDefinition(reference.cardId).color;
+      }else held.chosenColor=getEffectiveColor(reference,state);
+    }
     target.attachments.push(held);
     stampEquipmentColor(state,held);
 
@@ -3760,7 +3771,7 @@
     }
     resumeAfterSelection(state,{type:'BATCH_ATTACHMENT_ENTRY',playerId:playerId,attachmentInstanceId:held.instanceId});
 
-    log(state, state.turnNumber, playerId + ' は ' + def.name + ' を ' + getCardDefinition(target.cardId).name + ' に装着した' + (chosenColor ? '(' + chosenColor + ')' : ''));
+    log(state, state.turnNumber, playerId + ' は ' + def.name + ' を ' + getInstanceDefinition(target).name + ' に装着した' + (chosenColor ? '(' + chosenColor + ')' : ''));
     return held;
   }
 
@@ -3778,7 +3789,7 @@
     return player.field.some(function (inst) {
       if (inst.faceDown) { return false; }
       if(areInsectKeywordSkillsSuppressed(state,inst)){return false;}
-      var def = getCardDefinition(inst.cardId);
+      var def = getInstanceDefinition(inst);
       if (!def || !def.skills) { return false; }
       var grantedSkillId=getGrantedTerritorySkillId(state,playerId,def);
       if(grantedSkillId&&(!skillId||skillId===grantedSkillId))return true;
@@ -3803,7 +3814,7 @@
 
   function repeatAttackSources(attacker) {
     return (attacker.attachments || []).filter(function(card){
-      return !card.faceDown && getCardDefinition(card.cardId).enhancementEffects.some(function(effect){
+      return !card.faceDown && getInstanceDefinition(card).enhancementEffects.some(function(effect){
         return effect.type === 'GRANT_IMMEDIATE_SECOND_ATTACK';
       });
     }).map(function(card){return card.instanceId;});
@@ -3839,12 +3850,12 @@
     if(state.player(holder.playerId).availableCost<currentAttackPayment(state,holder.playerId))return [];
     var attacker = holder.instance;
     if(attacker.faceDown){return [];}
-    var attackerDef = getCardDefinition(attacker.cardId);
+    var attackerDef = getInstanceDefinition(attacker);
     var attackRequirements = attacker.runtimeFlags.loseSkillEffects?[]:attackerDef.attackRequirements || [];
     if (attackRequirements.some(function (requirement) {
       if (requirement.type !== 'FACE_UP_FOOD_COLOR_COUNT') { return false; }
       return state.player(holder.playerId).food.filter(function (card) {
-        var foodDef = !card.faceDown && getCardDefinition(card.cardId);
+        var foodDef = !card.faceDown && getInstanceDefinition(card);
         return foodDef && getEffectiveColor(card,state) === requirement.color;
       }).length < requirement.minimum;
     })) { return []; }
@@ -3908,7 +3919,7 @@
     var skillRequirements = selectedRequirementSkill && selectedRequirementSkill.requirements || [];
     if(skillRequirements.some(function(requirement){return requirement.type==='OPPONENT_VISIBLE_FIELD_COUNT'&&state.player(state.opponentOf(holder.playerId)).field.filter(function(card){return !card.faceDown;}).length<requirement.minimum;}))return [];
     if(skillRequirements.some(function(requirement){return requirement.type==='OWN_VISIBLE_DISCARD_COUNT'&&countVisibleDiscardCards(state,holder.playerId,{cardType:requirement.cardType})<requirement.minimum;}))return [];
-    if(skillRequirements.some(function(requirement){return requirement.type==='OWN_FIELD_TAG_COUNT'&&state.player(holder.playerId).field.filter(function(card){var definition=!card.faceDown&&getCardDefinition(card.cardId);return definition&&(definition.tags||[]).indexOf(requirement.tag)!==-1;}).length<requirement.minimum;})){return [];}
+    if(skillRequirements.some(function(requirement){return requirement.type==='OWN_FIELD_TAG_COUNT'&&state.player(holder.playerId).field.filter(function(card){var definition=!card.faceDown&&getInstanceDefinition(card);return definition&&(definition.tags||[]).indexOf(requirement.tag)!==-1;}).length<requirement.minimum;})){return [];}
     if (skillRequirements.some(function (requirement) {
       return requirement.type === 'SOURCE_HAS_ATTACHMENT' && !(attacker.attachments || []).length;
     })) { return []; }
@@ -3921,14 +3932,14 @@
       legalPool = legalPool.filter(function (defender) { return (defender.attachments || []).length > 0; });
     }
     legalPool=legalPool.filter(function(defender){return !skillRequirements.some(function(requirement){
-      if(requirement.type==='TARGET_PRINTED_COST'){var d=getCardDefinition(defender.cardId);return !d||(requirement.minimum!=null&&d.cost<requirement.minimum)||(requirement.maximum!=null&&d.cost>requirement.maximum);}
+      if(requirement.type==='TARGET_PRINTED_COST'){var d=getInstanceDefinition(defender);return !d||(requirement.minimum!=null&&d.cost<requirement.minimum)||(requirement.maximum!=null&&d.cost>requirement.maximum);}
       if(requirement.type==='TARGET_HAS_KEYWORD_SKILL')return !hasAvailableKeywordSkill(state,defender);
       if(requirement.type==='TARGET_DAMAGED')return defender.currentHp>=calculateMaxHp(defender,state);
       if(requirement.type==='TARGET_COLOR')return getEffectiveColor(defender)!==requirement.color;
       return false;
     });});
     if (skillRequirements.some(function (requirement) { return requirement.type === 'OPPONENT_FACE_UP_FOOD_INSECT'; }) &&
-        !opponent.food.some(function(card) { var foodDef=!card.faceDown&&getCardDefinition(card.cardId); return foodDef&&foodDef.type===CardTypes.INSECT; })) {
+        !opponent.food.some(function(card) { var foodDef=!card.faceDown&&getInstanceDefinition(card); return foodDef&&foodDef.type===CardTypes.INSECT; })) {
       return [];
     }
 
@@ -3962,11 +3973,12 @@
   // 将来も再利用できる。
   function hasTargetRule(state, instance, rule) {
     if (!instance || instance.faceDown) { return false; }
+    if(rule==='FORCE_ATTACK_TO_SELF_GROUP' && (instance.attachments||[]).some(function(att){return att.runtimeFlags&&att.runtimeFlags.mirrorReference;}))return true;
     if(instance.runtimeFlags&&instance.runtimeFlags.suppressKeywordSkills||areInsectKeywordSkillsSuppressed(state,instance)){return false;}
     if (rule === 'FORCE_ATTACK_TO_SELF_GROUP' && activeFieldFamilyGuard(state,instance)) return true;
     if (rule === 'FORCE_ATTACK_TO_SELF_GROUP' && instance.runtimeFlags &&
         instance.runtimeFlags.forceAttackTargetUntilTurn === state.turnNumber) { return true; }
-    var def = getCardDefinition(instance.cardId);
+    var def = getInstanceDefinition(instance);
     if (!def || !def.skills) { return false; }
     var ownRule = def.skills.some(function (skill) {
       return skill.targetRule === rule;
@@ -3980,7 +3992,7 @@
 
   function hasAvailableKeywordSkill(state,card){
     if(!card||card.faceDown||areInsectKeywordSkillsSuppressed(state,card))return false;
-    var d=getCardDefinition(card.cardId);
+    var d=getInstanceDefinition(card);
     return !!d&&((d.passiveAbilities||[]).length>0||(d.skills||[]).some(function(skill){return skill.timing&&skill.timing!=='ATTACK';})||!!getGrantedTerritorySkillId(state,card.controllerId||card.ownerId,d));
   }
   function isDestructionKeywordBlocked(state,card,ability){
@@ -4000,7 +4012,7 @@
   }
 
   function areInsectKeywordSkillsSuppressed(state, instance) {
-    if(!state||!instance){return false;}var targetDef=getCardDefinition(instance.cardId);
+    if(!state||!instance){return false;}var targetDef=getInstanceDefinition(instance);
     if(!targetDef||targetDef.type!==CardTypes.INSECT){return false;}
     if(hasIndividualKeywordSuppression(instance)){return true;}
     // 武勇の刻印: the equipped player's own insects lose keyword skills.
@@ -4014,24 +4026,24 @@
     var isSuppressor=(targetDef.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='SUPPRESS_ALL_OTHER_INSECT_KEYWORD_SKILLS';});});
     if(isSuppressor){return false;}
     return state.playerOrder.some(function(playerId){return state.player(playerId).field.some(function(card){
-      if(card.faceDown||hasIndividualKeywordSuppression(card)||state.player(playerId).keywordSuppressionUntilTurn >= state.turnNumber){return false;}var def=getCardDefinition(card.cardId);return (def&&def.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='SUPPRESS_ALL_OTHER_INSECT_KEYWORD_SKILLS';});});
+      if(card.faceDown||hasIndividualKeywordSuppression(card)||state.player(playerId).keywordSuppressionUntilTurn >= state.turnNumber){return false;}var def=getInstanceDefinition(card);return (def&&def.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='SUPPRESS_ALL_OTHER_INSECT_KEYWORD_SKILLS';});});
     });});
   }
 
   function getEffectiveAttackSkills(state, instance) {
-    var def=getCardDefinition(instance&&instance.cardId),own=(def&&def.skills||[]).filter(function(skill){return skill.timing==='ATTACK';});
+    var def=getInstanceDefinition(instance),own=(def&&def.skills||[]).filter(function(skill){return skill.timing==='ATTACK';});
     if(instance && instance.runtimeFlags && instance.runtimeFlags.loseSkillEffects)
       return own.map(function(skill){return {id:skill.id,name:skill.name,timing:skill.timing,baseAp:skill.baseAp,effects:[]};});
     if(!instance||instance.faceDown||instance.runtimeFlags&&instance.runtimeFlags.suppressKeywordSkills||areInsectKeywordSkillsSuppressed(state,instance)){return own;}
     var shares=(def.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='SHARE_LINKED_ALLY_ATTACK_SKILLS';});});
     var borrowing=(def.passiveAbilities||[]).map(function(ability){return ability.effects||[];}).reduce(function(a,b){return a.concat(b);},[]).filter(function(effect){return effect.type==='BORROW_ALLY_ATTACK_SKILLS';});
-    if(borrowing.length){var owner=findAnywhere(state,instance.instanceId),borrowed=own.slice(),borrowedIds={};if(!owner)return own;state.player(owner.playerId).field.forEach(function(ally){var donor=!ally.faceDown&&getCardDefinition(ally.cardId);if(!donor||ally===instance||!borrowing.some(function(grant){return donor.cost<=grant.maxPrintedCost&&(donor.tags||[]).some(function(tag){return tag.endsWith(grant.familySuffix);});}))return;(donor.skills||[]).filter(function(skill){return skill.timing==='ATTACK';}).forEach(function(skill){var id='borrow_'+donor.id+'_'+skill.id;if(borrowedIds[id])return;borrowedIds[id]=true;var copy=JSON.parse(JSON.stringify(skill));copy.id=id;copy.borrowedFromCardId=donor.id;copy.borrowedSkillId=skill.id;borrowed.push(copy);});});return borrowed;}
+    if(borrowing.length){var owner=findAnywhere(state,instance.instanceId),borrowed=own.slice(),borrowedIds={};if(!owner)return own;state.player(owner.playerId).field.forEach(function(ally){var donor=!ally.faceDown&&getInstanceDefinition(ally);if(!donor||ally===instance||!borrowing.some(function(grant){return donor.cost<=grant.maxPrintedCost&&(donor.tags||[]).some(function(tag){return tag.endsWith(grant.familySuffix);});}))return;(donor.skills||[]).filter(function(skill){return skill.timing==='ATTACK';}).forEach(function(skill){var id='borrow_'+donor.id+'_'+skill.id;if(borrowedIds[id])return;borrowedIds[id]=true;var copy=JSON.parse(JSON.stringify(skill));copy.id=id;copy.borrowedFromCardId=donor.id;copy.borrowedSkillId=skill.id;borrowed.push(copy);});});return borrowed;}
     if(!shares){return own;}
     var holder=findAnywhere(state,instance.instanceId),result=own.slice(),seen={};result.forEach(function(skill){seen[skill.name]=true;});
     if(!holder){return result;}
     state.player(holder.playerId).field.forEach(function(ally){
       if(ally===instance||ally.faceDown||areInsectKeywordSkillsSuppressed(state,ally)){return;}
-      var allyDef=getCardDefinition(ally.cardId),linked=(allyDef&&allyDef.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='SHARE_LINKED_ALLY_ATTACK_SKILLS';});});
+      var allyDef=getInstanceDefinition(ally),linked=(allyDef&&allyDef.passiveAbilities||[]).some(function(ability){return (ability.effects||[]).some(function(effect){return effect.type==='SHARE_LINKED_ALLY_ATTACK_SKILLS';});});
       if(!linked){return;}(allyDef.skills||[]).filter(function(skill){return skill.timing==='ATTACK';}).forEach(function(skill){if(!seen[skill.name]){seen[skill.name]=true;result.push(skill);}});
     });return result;
   }
@@ -4069,7 +4081,7 @@
       throw new Error('既に攻撃済みです');
     }
 
-    var def = getCardDefinition(attacker.cardId);
+    var def = getInstanceDefinition(attacker);
     var attackerFieldEntrySerial=attacker.runtimeFlags.fieldEntrySerial||0;
     var attackedTargetSnapshot=targetType==='INSECT'&&findInZone(state,state.opponentOf(ap),ZONES.FIELD,targetInstanceId);
     var attackedTargetFieldSerial=attackedTargetSnapshot&&(attackedTargetSnapshot.runtimeFlags.fieldEntrySerial||0);
@@ -4144,7 +4156,7 @@
         (skill.effects || []).some(function(effect) { return effect.type === 'EXCHANGE_DEFENDER_WITH_OPPONENT_FOOD_BEFORE_DAMAGE'; })) {
       var exchangeOpponentId = state.opponentOf(ap);
       var exchangeFood = state.player(exchangeOpponentId).food.filter(function(card) {
-        var foodDef = !card.faceDown && getCardDefinition(card.cardId);
+        var foodDef = !card.faceDown && getInstanceDefinition(card);
         return foodDef && foodDef.type === CardTypes.INSECT;
       });
       if (!exchangeFood.length) { throw new Error('入れ替えられる相手のエサ場の虫がいません'); }
@@ -4278,7 +4290,7 @@
       var dmg = apVal * multiplier;
       result.multiplier = multiplier;
       result.finalAp = dmg;
-      result.defenderName = (getCardDefinition(defender.cardId) || {}).name || defender.cardId;
+      result.defenderName = (getInstanceDefinition(defender) || {}).name || defender.cardId;
       result.colorAdvText = multiplier === 2 ? '有利 ×2' : (multiplier === 1 ? '等倍 ×1' : (multiplier < 1 ? '不利 ×' + multiplier : '×' + multiplier));
 
       result.defenderPreHp = defender.currentHp;
@@ -4528,7 +4540,7 @@
     if (state.phase !== Phases.MAIN_PHASE) { throw new Error('メインフェイズ以外では攻撃できません'); }
     var holder=findAnywhere(state,attackerInstanceId);
     if(!holder||holder.zone!==ZONES.FIELD||holder.playerId!==state.activePlayerId||holder.instance.attackedThisTurn&&!canRepeatEquippedAttack(state,holder.instance)) { throw new Error('攻撃できる自分の虫を選んでください'); }
-    var def=getCardDefinition(holder.instance.cardId);
+    var def=getInstanceDefinition(holder.instance);
     var skill=getEffectiveAttackSkills(state,holder.instance).filter(function(s){return s.id===skillId;})[0];
     var effect=skill&&(skill.effects||[]).filter(function(e){return e.type==='ATTACK_MULTIPLE_TARGETS';})[0];
     if(!effect) { throw new Error('複数対象の技ではありません'); }
@@ -4545,7 +4557,7 @@
     if (state.phase !== Phases.MAIN_PHASE) { throw new Error('メインフェイズ以外では攻撃できません'); }
     var holder=findAnywhere(state,attackerInstanceId);
     if(!holder||holder.zone!==ZONES.FIELD||holder.playerId!==state.activePlayerId) throw new Error('攻撃する虫が場にいません');
-    var attacker=holder.instance, def=getCardDefinition(attacker.cardId);
+    var attacker=holder.instance, def=getInstanceDefinition(attacker);
     var skill=getEffectiveAttackSkills(state,attacker).filter(function(s){return s.id===skillId;})[0];
     var multi=skill&&(skill.effects||[]).filter(function(e){return e.type==='ATTACK_MULTIPLE_TARGETS';})[0];
     if(!multi||!Array.isArray(targetInstanceIds)||targetInstanceIds.length!==multi.exactSelections||new Set(targetInstanceIds).size!==targetInstanceIds.length) throw new Error('異なる攻撃対象を指定数選択してください');
@@ -4556,7 +4568,7 @@
     var chosen = targetInstanceIds.map(function(id){return findInZone(state,state.opponentOf(holder.playerId),ZONES.FIELD,id);});
     if(multi.sameColor && !chosen.every(function(c){return getEffectiveColor(c)===getEffectiveColor(chosen[0]);}))
       throw new Error('同じ色の虫を選んでください');
-    var sameName = multi.sameNameBonus && chosen.every(function(c){return getCardDefinition(c.cardId).name===getCardDefinition(chosen[0].cardId).name;});
+    var sameName = multi.sameNameBonus && chosen.every(function(c){return getInstanceDefinition(c).name===getInstanceDefinition(chosen[0]).name;});
     var equipmentGrant=beginEquipmentAttack(state,attacker);
     attacker.attackedThisTurn=true;
     return continueMultiTargetAttack(state, { type:'MULTI_ATTACK_REMAINING', playerId:holder.playerId,equipmentGrant:equipmentGrant,
@@ -4569,7 +4581,7 @@
     var attackerInstanceId=continuation.attackerInstanceId, targetInstanceIds=continuation.targetInstanceIds;
     var holder=findAnywhere(state,attackerInstanceId);
     if(!holder||holder.zone!==ZONES.FIELD||holder.playerId!==continuation.playerId) { return []; }
-    var attacker=holder.instance,def=getCardDefinition(attacker.cardId);
+    var attacker=holder.instance,def=getInstanceDefinition(attacker);
     var skill=getEffectiveAttackSkills(state,attacker).filter(function(s){return s.id===continuation.skillId;})[0];
     if (!skill) return [];
     var results=[];
@@ -4644,7 +4656,7 @@
 
   function stampEquipmentColor(state, attachment) {
     if ((getCardDefinition(attachment.cardId).enhancementEffects||[]).some(function(effect){
-      return effect.type==='COLOR_OVERRIDE'||effect.type==='COPY_SELECTED_ALLY_COLOR';
+      return effect.type==='COLOR_OVERRIDE'||effect.type==='COPY_SELECTED_ALLY_COLOR'||effect.type==='COPY_SELECTED_ALLY_PRINTED_CHARACTERISTICS';
     })) attachment.runtimeFlags.colorOrder=nextColorOrder(state);
   }
 
@@ -4658,7 +4670,7 @@
       for (var playerId of state.playerOrder) {
         for (var source of state.player(playerId).field) {
           if (source.faceDown) continue;
-          var sourceDef = getCardDefinition(source.cardId);
+          var sourceDef = getInstanceDefinition(source);
           if (sourceDef && sourceDef.foodColorAura && !areInsectKeywordSkillsSuppressed(state,source)) return sourceDef.foodColorAura;
         }
       }
@@ -4666,11 +4678,11 @@
     var flags=instance.runtimeFlags||{}, color=flags.colorOverride, order=color?(flags.colorOrder||0):-1;
     (instance.attachments||[]).forEach(function(att){
       var definition=getCardDefinition(att.cardId);
-      var effect=definition&&(definition.enhancementEffects||[]).find(function(e){return e.type==='COLOR_OVERRIDE'||e.type==='COPY_SELECTED_ALLY_COLOR';});
+      var effect=definition&&(definition.enhancementEffects||[]).find(function(e){return e.type==='COLOR_OVERRIDE'||e.type==='COPY_SELECTED_ALLY_COLOR'||e.type==='COPY_SELECTED_ALLY_PRINTED_CHARACTERISTICS';});
       var value=effect&&(att.chosenColor||effect.color),priority=att.runtimeFlags&&att.runtimeFlags.colorOrder||0;
       if(value && priority>order){color=value;order=priority;}
     });
-    var def=getCardDefinition(instance.cardId);
+    var def=getInstanceDefinition(instance);
     return color || (def ? def.color : Attributes.COLORLESS);
   }
 
@@ -4768,7 +4780,7 @@
   // All matching shields observe the same damage event, including zero damage.
   // Do not short-circuit: consumable attachments are consumed together.
   function preventDamage(state, target, damage, sourceType, skill) {
-    var def = getCardDefinition(target.cardId);
+    var def = getInstanceDefinition(target);
     var prevented = false;
     target.runtimeFlags = target.runtimeFlags || {};
     var used = target.runtimeFlags.damagePreventionTurns || (target.runtimeFlags.damagePreventionTurns = {});
@@ -4813,7 +4825,7 @@
         var hit = {effectId: effectId, apVal: amount, multiplier: 1};
         applyDamage(state, source, card, amount, sourceType, sourceId, card.instanceId, hit, {deferDestruction: true});
         if (card.currentHp <= 0 || hit.destroyAfterDamage) {
-          lethal.push({playerId: pid, label: getCardDefinition(card.cardId).name, continuation: {
+          lethal.push({playerId: pid, label: getInstanceDefinition(card).name, continuation: {
             type: 'FINISH_AREA_DAMAGE', target: snapshotCommittedSpellTarget(state, card.instanceId),
             sourceInstanceId: sourceId, sourceType: sourceType
           }});
@@ -4831,7 +4843,7 @@
     }
     if (sourceType === 'SPELL' && hasPassiveEffect(state, target, 'PREVENT_MATCHING_DISCARD_SPELL_DAMAGE')) {
       var source = attacker || (findAnywhere(state, sourceInstanceId) || {}).instance;
-      var spell = source && getCardDefinition(source.cardId);
+      var spell = source && getInstanceDefinition(source);
       if (spell && spell.type === CardTypes.SPELL && state.playerOrder.some(function (id) {
         return state.player(id).discard.some(function (copy) {
           if (copy.faceDown || copy.instanceId === sourceInstanceId) return false;
@@ -4855,8 +4867,8 @@
     result.defenderCurrentHp = target.currentHp;
     result.destroyAfterAttackDamage = sourceType === 'ATTACK' && !!(target.runtimeFlags &&
       target.runtimeFlags.destroyOnAttackTurn === state.turnNumber);
-    var sourceDef = attacker && global.getCardDefinition ? global.getCardDefinition(attacker.cardId) : null;
-    var targetDef = global.getCardDefinition ? global.getCardDefinition(target.cardId) : null;
+    var sourceDef = attacker && global.getCardDefinition ? global.getInstanceDefinition(attacker) : null;
+    var targetDef = global.getCardDefinition ? global.getInstanceDefinition(target) : null;
     emitBattleEvent(state, 'DAMAGE', {
       sourceInstanceId: sourceInstanceId,
       targetInstanceId: targetInstanceId,
@@ -4984,7 +4996,7 @@
       });
     }
 
-    var destroyedDef = global.getCardDefinition ? global.getCardDefinition(destroyedCard.cardId) : null;
+    var destroyedDef = global.getCardDefinition ? global.getInstanceDefinition(destroyedCard) : null;
     var destroyedName = destroyedDef ? destroyedDef.name : destroyedCard.cardId;
     
     var suppressHostKeywords = destroyedCard.faceDown || areInsectKeywordSkillsSuppressed(state, destroyedCard);
@@ -5191,7 +5203,7 @@
         var sourceHolder=findAnywhere(state,sourceInstanceId), suppressTrigger=false;
         if(sourceHolder&&sourceHolder.zone===ZONES.FIELD){suppressTrigger=(sourceHolder.instance.attachments||[]).some(function(att){var d=getCardDefinition(att.cardId);return d&&(d.enhancementEffects||[]).some(function(e){return e.type==='SUPPRESS_TERRITORY_TRIGGER_FOR_ATTACK';});});}
         suppressTrigger = suppressTrigger || !!(context.skill && (context.skill.effects || []).some(function(effect) { return effect.type === 'SUPPRESS_TERRITORY_TRIGGER_FOR_ATTACK'; }));
-        var destroyedDefinition=getCardDefinition(destroyedCard.cardId);
+        var destroyedDefinition=getInstanceDefinition(destroyedCard);
         var familyRule=!context.suppressHostKeywords && (destroyedDefinition.passiveAbilities||[]).flatMap(function(ability){return ability.effects||[];}).find(function(effect){return effect.type==='SUMMON_FAMILY_FROM_DESTRUCTION_DRAW';});
         drawTerritoryCard(state, defenderPlayerId, {destructionDrawFamily:familyRule||null,suppressTerritoryTrigger:suppressTrigger, attackSourceInstanceId:sourceInstanceId, skillId:context.skill && context.skill.id});
       }
@@ -5226,7 +5238,7 @@
     }
     state.player(controllerId).field.forEach(function(watcher){
       if(watcher.instanceId===destroyedCard.instanceId||watcher.faceDown||areInsectKeywordSkillsSuppressed(state,watcher))return;
-      var definition=getCardDefinition(watcher.cardId),snapshot=JSON.parse(JSON.stringify(watcher));snapshot.controllerId=controllerId;
+      var definition=getInstanceDefinition(watcher),snapshot=JSON.parse(JSON.stringify(watcher));snapshot.controllerId=controllerId;
       (definition&&definition.passiveAbilities||[]).forEach(function(ability,index){
         if(ability.timing!=='ON_OTHER_OWN_INSECT_DESTROYED'||isDestructionKeywordBlocked(state,watcher,ability)||!checkCondition(state,snapshot,ability.condition,sourceType,sourceInstanceId))return;
         jobs.push({triggerId:'watcher-'+watcher.instanceId+'-'+index,playerId:controllerId,label:definition.name+'〈'+ability.name+'〉',continuation:{type:'RESOLVE_DESTROYED_ABILITY',sourceCard:snapshot,ability:ability,sourceType:sourceType,sourceInstanceId:sourceInstanceId}});
@@ -5235,7 +5247,7 @@
   }
 
   function resolveOnDestroyedTriggers(state, destroyedCard, sourceType, sourceInstanceId, attachmentsSnapshot, suppressHostKeywords,watcherTriggers) {
-    var def=getCardDefinition(destroyedCard.cardId),before=[],after=[],attachmentSteps=[];
+    var def=getInstanceDefinition(destroyedCard),before=[],after=[],attachmentSteps=[];
     function step(ability){return {type:'RESOLVE_DESTROYED_ABILITY',sourceCard:destroyedCard,ability:ability,sourceType:sourceType,sourceInstanceId:sourceInstanceId};}
     if(!suppressHostKeywords)(def&&def.passiveAbilities||[]).forEach(function(ability){
       if(ability.timing!=='ON_DESTROYED'||isDestructionKeywordBlocked(state,destroyedCard,ability))return;
@@ -5316,7 +5328,7 @@
       if(returnIds.length)createCardSelection(state,{playerId:returnedController,controller:returnedController,options:returnIds,minSelections:0,maxSelections:1,candidateZones:[ZONES.DISCARD],selectionPurpose:'RETURN_DESTROYED_HOST_ATTACHMENT',continuation:{type:'RETURN_DESTROYED_HOST_ATTACHMENT',attachmentIds:returnIds}});
     }
     if(effect.type==='OPTIONAL_RETURN_OWN_DISCARD_ENHANCEMENT'){
-      var retrievalController=sourceCard.controllerId||sourceCard.ownerId,retrievalOptions=state.player(retrievalController).discard.filter(function(card){var definition=!card.faceDown&&getCardDefinition(card.cardId);return definition&&definition.type===CardTypes.ENHANCEMENT;});
+      var retrievalController=sourceCard.controllerId||sourceCard.ownerId,retrievalOptions=state.player(retrievalController).discard.filter(function(card){var definition=!card.faceDown&&getInstanceDefinition(card);return definition&&definition.type===CardTypes.ENHANCEMENT;});
       if(retrievalOptions.length){createCardSelection(state,{playerId:retrievalController,options:retrievalOptions.map(function(card){return card.instanceId;}),minSelections:0,maxSelections:Math.min(effect.maxSelections||1,retrievalOptions.length),candidateZones:[ZONES.DISCARD],selectionPurpose:'RETURN_OWN_DISCARD_ENHANCEMENT',continuation:{type:'MOVE_DISCARD_TO_HAND',targetPlayerId:retrievalController}});}
     }
     
@@ -5361,6 +5373,20 @@
   }
 
   // ---- ターン終了 ----
+
+  function resolveMirrorSourceDeparture(state, sourceId, entry) {
+    var steps=[];
+    state.playerOrder.forEach(function(pid){state.player(pid).field.forEach(function(host){
+      if(host.faceDown)return;
+      (host.attachments||[]).forEach(function(att){
+        var ref=att.runtimeFlags&&att.runtimeFlags.mirrorReference;
+        if(!att.faceDown && ref && ref.id===sourceId && ref.entry===entry)
+          steps.push({type:'DESTROY_DEPARTED_SOURCE_MIRROR',attachmentId:att.instanceId,sourceId:sourceId,entry:entry});
+      });
+    });});
+    if(steps.length)resumeAfterSelection(state,{type:'SEQUENCE',steps:steps});
+  }
+  global.resolveMirrorSourceDeparture=resolveMirrorSourceDeparture;
 
   function destroyAttachedEnhancement(state, holder){
     var previousMax=calculateMaxHp(holder.host,state),attachment=holder.instance;
@@ -5437,7 +5463,7 @@ function endTurn(state) {
           destructions.push({type:'END_TURN_ATTACHED_HOST_DESTRUCTION',instanceId:att.instanceId,hostId:card.instanceId,turnNumber:turn});
         if(att.runtimeFlags&&att.runtimeFlags.destroyAtEndTurn===turn)attachments.push({type:'END_TURN_ATTACHMENT_DESTRUCTION',instanceId:att.instanceId,turnNumber:turn});});
     });state.player(pid).territory.forEach(function(card){if(card.runtimeFlags&&card.runtimeFlags.discardTerritoryAtEndTurn===turn)territories.push({type:'END_TURN_TERRITORY_DISCARD',instanceId:card.instanceId,turnNumber:turn});});});
-    var endJobs=returns.concat(destructions,attachments,territories).map(function(work){var holder=findAttachment(state,work.instanceId)||findAnywhere(state,work.instanceId);return {playerId:holder&&holder.playerId||ap,label:getCardDefinition(holder.instance.cardId).name,continuation:work};});
+    var endJobs=returns.concat(destructions,attachments,territories).map(function(work){var holder=findAttachment(state,work.instanceId)||findAnywhere(state,work.instanceId);return {playerId:holder&&holder.playerId||ap,label:getInstanceDefinition(holder.instance).name,continuation:work};});
     resumeAfterSelection(state,{type:'SEQUENCE',steps:destructions.some(function(work){return work.type==='END_TURN_ATTACHED_HOST_DESTRUCTION';})||attachments.some(function(work){var holder=findAttachment(state,work.instanceId);return holder&&destructions.some(function(d){return d.instanceId===holder.host.instanceId;});})?[{type:'ORDER_TRIGGER_CONTINUATIONS',steps:endJobs},{type:'FINISH_END_TURN',playerId:ap,turnNumber:turn}]:returns.concat(destructions,attachments,territories,[{type:'FINISH_END_TURN',playerId:ap,turnNumber:turn}])});
     return state;
   }
@@ -5565,7 +5591,7 @@ function endTurn(state) {
     if (choice === 'USE_TOBIDASU') {
       // FIELD へ
       finalizeTerritoryDraw(state, ownerId, card, 'FIELD');
-      var territoryDef=getCardDefinition(card.cardId);
+      var territoryDef=getInstanceDefinition(card);
       var territorySkill=territoryDef&&(territoryDef.skills||[]).filter(function(skill){return skill.id===pending.skillId;})[0];
       if(territorySkill&&(territorySkill.effects||[]).some(function(effect){return effect.type==='KABAU_TERRITORY_ENTRY';})){
         card.runtimeFlags=card.runtimeFlags||{};
@@ -5594,7 +5620,7 @@ function endTurn(state) {
       throw new Error('その虫は回収対象に選択できません');
     }
     var candidate = findInZone(state, playerId, ZONES.DISCARD, instanceId);
-    var def = candidate ? getCardDefinition(candidate.cardId) : null;
+    var def = candidate ? getInstanceDefinition(candidate) : null;
     if (!candidate || candidate.faceDown || !def || def.type !== CardTypes.INSECT) {
       throw new Error('選択した虫が捨て場にありません');
     }

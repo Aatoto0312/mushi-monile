@@ -109,7 +109,7 @@
 
     // A. 召喚可能な虫を探す (availableCost 以下のコスト)
     var playableInsects = player.hand.filter(function (inst) {
-      var def = global.getCardDefinition(inst.cardId);
+      var def = global.getInstanceDefinition(inst);
       if (!def || def.type !== global.CardTypes.INSECT) return false;
       if (!def.isPlayable()) return false;
       return global.getAvailableSummonMethods(state,self.playerId,inst.instanceId).length > 0;
@@ -126,7 +126,7 @@
 
     // B. 使用可能な術を探す
     var playableSpells = player.hand.filter(function (inst) {
-      var def = global.getCardDefinition(inst.cardId);
+      var def = global.getInstanceDefinition(inst);
       if (!def || def.type !== global.CardTypes.SPELL) return false;
       if (!def.isPlayable()) return false;
       var effectiveCost=global.getEffectiveCardCost(state,self.playerId,def);
@@ -169,7 +169,7 @@
 
     // C. 使用可能な強化カードを探す
     var playableEnhancements = player.hand.filter(function (inst) {
-      var def = global.getCardDefinition(inst.cardId);
+      var def = global.getInstanceDefinition(inst);
       if (!def || def.type !== global.CardTypes.ENHANCEMENT) return false;
       if (!def.isPlayable()) return false;
       // COLOR_OVERRIDE系はCPUが色選択を安全に行えないため除外
@@ -204,7 +204,7 @@
       // Engine legality also permits a remaining continuous attack.
       var legalTargets = global.getLegalAttackTargets(state, inst.instanceId);
       if (legalTargets.length === 0) return false;
-      var def = global.getCardDefinition(inst.cardId);
+      var def = global.getInstanceDefinition(inst);
       var skills = def ? (global.getEffectiveAttackSkills ? global.getEffectiveAttackSkills(state, inst) : def.skills || []).filter(function (skill) {
         if (skill.timing !== 'ATTACK') return false;
         if (!global.getLegalAttackTargets(state, inst.instanceId, skill.id).length) return false;

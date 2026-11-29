@@ -98,7 +98,7 @@
       delete card.runtimeFlags.damagePreventionTurns;
       delete card.runtimeFlags.damageShields;
     }
-    var def = global.getCardDefinition ? global.getCardDefinition(card.cardId) : null;
+    var def = global.getCardDefinition ? global.getInstanceDefinition(card) : null;
     if (def && def.type === CardTypes.INSECT) {
       card.currentHp = def.baseHp;
       card.baseHp = def.baseHp;
@@ -129,7 +129,11 @@
     if (!instance) { return false; }
     if (instance.faceDown) { return false; }
     var flags = instance.runtimeFlags;
-    if (flags && flags.gitaiProtectedTurn === state.turnNumber) {
+    var mirrored=(instance.attachments||[]).some(function(att){return att.runtimeFlags&&att.runtimeFlags.mirrorReference;});
+    if(mirrored && flags && flags.nextOpponentTurnAfterEntry===state.turnNumber &&
+        !global.areInsectKeywordSkillsSuppressed(state,instance) &&
+        (global.getInstanceDefinition(instance).skills||[]).some(function(skill){return skill.gitai;})) return false;
+    if (!mirrored && flags && flags.gitaiProtectedTurn === state.turnNumber) {
       return false;
     }
     if(flags&&flags.preventAttackTargetTurn===state.turnNumber){return false;}
@@ -148,7 +152,7 @@
     for (var playerId of state.playerOrder) {
       for (var host of state.player(playerId).field) {
         if (host.faceDown) continue;
-        var hostDefinition = global.getCardDefinition(host.cardId);
+        var hostDefinition = global.getInstanceDefinition(host);
         var blocksRevival = hostDefinition && (hostDefinition.passiveAbilities || []).some(function (ability) {
           return (ability.effects || []).some(function (effect) {
             return effect.type === 'BLOCK_DISCARD_TO_FIELD_INSECT_SUMMONS';
@@ -178,7 +182,7 @@
     }
 
     if (fromZone === ZONES.DISCARD && toZone === ZONES.FIELD && !opts.captureFromBattle) {
-      var definition = global.getCardDefinition && global.getCardDefinition(holder.instance.cardId);
+      var definition = global.getCardDefinition && global.getInstanceDefinition(holder.instance);
       var blocker = definition && definition.type === 'INSECT' && findDiscardRevivalBlocker(state);
       if (blocker) {
         throw new Error(blocker.name + 'の効果で捨て札から虫を場に出せません');
@@ -208,6 +212,8 @@
 
     var foodHp = !opts.deferFoodHp && (fromZone === ZONES.FOOD || toZone === ZONES.FOOD) ? global.snapshotFoodAttachmentHp(state) : [];
     var card = fromArr.splice(idx, 1)[0];
+    var mirrorSourceLeft=fromZone===ZONES.FIELD && toZone!==ZONES.FIELD && !card.faceDown;
+    var oldFieldEntry=card.runtimeFlags&&card.runtimeFlags.fieldEntrySerial||0;
     if(fromZone===ZONES.TERRITORY&&toZone!==ZONES.TERRITORY&&fromArr.length===0){
       var territoryGrant=state.player(sourcePlayerId).territoryTriggerGrant;
       if(territoryGrant)territoryGrant.active=false;
@@ -221,7 +227,7 @@
     if (fromZone === ZONES.FIELD) {
       // ONCE_PER_FIELD_STAY の使用履歴のみリセット
       if (card.usedSkills && card.usedSkills.length > 0) {
-        var def = global.getCardDefinition ? global.getCardDefinition(card.cardId) : null;
+        var def = global.getCardDefinition ? global.getInstanceDefinition(card) : null;
         if (def && def.skills) {
           var fieldStaySkills = def.skills.filter(function (s) {
             return s.usageLimit === 'ONCE_PER_FIELD_STAY';
@@ -290,6 +296,7 @@
     }
 
     toArr.push(card);
+    if(mirrorSourceLeft && global.resolveMirrorSourceDeparture) global.resolveMirrorSourceDeparture(state,card.instanceId,oldFieldEntry);
     if (fromZone===ZONES.FIELD && global.refreshLinkedConcealments) global.refreshLinkedConcealments(state);
     if (!opts.deferFamilyHp && (fromZone === ZONES.FIELD || toZone === ZONES.FIELD)) global.refreshFieldFamilyGuards(state);
     if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);

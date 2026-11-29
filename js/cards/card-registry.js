@@ -61,6 +61,24 @@
     return defaultRegistry.get(id);
   };
 
+  // Card identity stays canonical in every zone. An attached mirror supplies
+  // the donor's printed characteristics and skill metadata for this field stay.
+  global.getInstanceDefinition = function(card) {
+    if (!card) return null;
+    var printed = defaultRegistry.get(card.cardId);
+    if (!printed || card.zone!=='FIELD' || !card.attachments) return printed;
+    for (var i=card.attachments.length-1;i>=0;i--) {
+      var flags=card.attachments[i].runtimeFlags;
+      if (!flags || !flags.mirrorReference) continue;
+      var donor=defaultRegistry.get(flags.mirrorReference.cardId);
+      if (!donor) continue;
+      var effective=Object.create(donor);
+      ['id','officialNumber','set','rarity','cost','type','starterDeck','implementationStatus'].forEach(function(key){effective[key]=printed[key];});
+      return effective;
+    }
+    return printed;
+  };
+
   global.CardRegistry = CardRegistry;
   global.cardRegistry = defaultRegistry;
 })(typeof window !== 'undefined' ? window : globalThis);

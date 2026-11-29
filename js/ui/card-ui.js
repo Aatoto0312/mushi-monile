@@ -27,7 +27,7 @@
   }
 
   function getDef(instance) {
-    return global.getCardDefinition ? getCardDefinition(instance.cardId) : null;
+    return global.getCardDefinition ? getInstanceDefinition(instance) : null;
   }
 
   function colorClass(def) {

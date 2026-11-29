@@ -184,3 +184,67 @@ test('傀儡の冬虫夏草 CPU revival at 100 printed HP destroys the host and 
   assert.equal(s.pendingEffect,null);
   assert.equal(host.runtimeFlags.loseSkillEffects,undefined);
 });
+
+test('影武者の魔鏡 uses printed information, retains cost, damage and restrictions and forces attacks only onto targetable hosts',()=>{
+  const {r,c,s,put}=game(), host=put('namitentou'), donor=put('set5_018'), spell=put('set8_051','HAND'), enemy=put('kabutomushi','FIELD','P2');
+  const original=c.getCardDefinition(host.cardId), copied=c.getCardDefinition(donor.cardId);
+  host.currentHp-=50;host.runtimeFlags.attackRestrictions=[{startTurn:3,endTurn:3}];
+  donor.runtimeFlags.colorOverride='GREEN';donor.runtimeFlags.suppressKeywordSkills=true;
+  let next=act(r,s,'P1','ENHANCE',a=>a.label.includes('ナミテントウ'));
+  const agent=cpu(r,'P1');assert.ok(agent.executeAction(next,agent.getPendingAction(next)));
+  const clone=next.player('P1').field[0], effective=c.getInstanceDefinition(clone);
+  assert.equal(effective.name,copied.name); assert.equal(effective.cost,original.cost);assert.equal(clone.cardId,host.cardId);
+  assert.equal(c.getEffectiveColor(clone,next),copied.color);
+  assert.equal(clone.currentHp,copied.baseHp-50);assert.equal(c.calculateMaxHp(clone,next),copied.baseHp);
+  assert.equal(c.getLegalAttackTargets(next,host.instanceId).length,0);
+  delete clone.runtimeFlags.attackRestrictions;
+  const chorus=c.getEffectiveAttackSkills(next,clone).find(k=>k.name==='合唱');
+  assert.ok(c.getLegalAttackTargets(next,clone.instanceId,chorus.id).length);
+  assert.ok(effective.tags.includes('セミ科'));assert.equal(prepareView(r,next,'SPECTATOR').view.players.P1.field[0].name,copied.name);
+  next.activePlayerId='P2';next.turnNumber++;
+  assert.deepEqual(Array.from(c.getLegalAttackTargets(next,enemy.instanceId),x=>x.instance.instanceId),[host.instanceId]);
+  clone.runtimeFlags.preventAttackTargetTurn=next.turnNumber;
+  assert.deepEqual(Array.from(c.getLegalAttackTargets(next,enemy.instanceId),x=>x.instance.instanceId),[donor.instanceId]);
+  c.moveCard(next,donor.instanceId,'FIELD','HAND',{playerId:'P1'});
+  assert.equal(clone.attachments.length,0);assert.equal(clone.currentHp,original.baseHp-50);assert.equal(c.getInstanceDefinition(clone).name,original.name);
+});
+test('影武者の魔鏡 overlays last-first; face-down host keeps its snapshot when a visible donor leaves and returns',()=>{
+  const {r,c,s,put}=game(), host=put('namitentou'), first=put('kanabun'), second=put('kabutomushi');
+  const a=put('set8_051','HAND'), b=put('set8_051','HAND');
+  c.useEnhancement(s,'P1',a.instanceId,host.instanceId,null,{referenceId:first.instanceId});
+  c.useEnhancement(s,'P1',b.instanceId,host.instanceId,null,{referenceId:second.instanceId});
+  assert.equal(c.getInstanceDefinition(host).name,c.getCardDefinition(second.cardId).name);
+  c.moveCard(s,second.instanceId,'FIELD','HAND',{playerId:'P1'});
+  assert.equal(c.getInstanceDefinition(host).name,c.getCardDefinition(first.cardId).name);
+  host.faceDown=true;
+  c.moveCard(s,first.instanceId,'FIELD','HAND',{playerId:'P1'});
+  host.faceDown=false;
+  c.moveCard(s,first.instanceId,'HAND','FIELD',{playerId:'P1'});
+  c.moveCard(s,first.instanceId,'FIELD','HAND',{playerId:'P1'});
+  assert.equal(host.attachments.length,1);
+  assert.equal(c.getInstanceDefinition(host).name,c.getCardDefinition(first.cardId).name);
+});
+test('影武者の魔鏡 copies current on-destruction skill, and its original host card goes to food',()=>{
+  const {r,c,s,put}=game(), host=put('set5_013'), donor=put('set3_037'), mirror=put('set8_051','HAND'), enemy=put('kabutomushi','FIELD','P2');
+  c.useEnhancement(s,'P1',mirror.instanceId,host.instanceId,null,{referenceId:donor.instanceId});
+  s.activePlayerId='P2';
+  c.destroyInsect(s,host.instanceId,'ATTACK',enemy.instanceId,{}, {skipTerritoryDraw:true});
+  assert.equal(host.zone,'FOOD');assert.equal(host.cardId,'set5_013');assert.equal(s.pendingEffect,null);
+  assert.equal(c.getInstanceDefinition(host).name,'クロスズメバチ');
+});
+
+test('影武者の魔鏡 transfer restores original host, preserves donor, and cannot be directly attached by a discard effect',()=>{
+  const {r,c,s,put}=game(), original=put('set3_028'), donor=put('kabutomushi'), dest=put('kanabun');
+  const mirror=put('set8_051','HAND'), unused=put('set8_051','DISCARD'), sword=put('set7_064','HAND');
+  original.attackedThisTurn=true;
+  assert.throws(()=>c.useSpell(s,'P1',sword.instanceId,[original.instanceId,unused.instanceId]));
+  c.useEnhancement(s,'P1',mirror.instanceId,original.instanceId,null,{referenceId:donor.instanceId});
+  const move=put('set1_104','HAND');
+  c.useSpell(s,'P1',move.instanceId,[mirror.instanceId,dest.instanceId]);
+  assert.equal(original.attachments.length,0);
+  assert.equal(original.currentHp,c.getCardDefinition(original.cardId).baseHp);
+  assert.equal(dest.attachments[0].instanceId,mirror.instanceId);
+  assert.equal(c.getInstanceDefinition(dest).name,c.getCardDefinition(donor.cardId).name);
+  c.moveCard(s,donor.instanceId,'FIELD','HAND',{playerId:'P1'});
+  assert.equal(dest.attachments.length,0);assert.equal(c.getInstanceDefinition(dest).name,'カナブン');
+});
