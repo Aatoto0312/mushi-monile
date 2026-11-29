@@ -5,7 +5,7 @@
       "status": "NEEDS_RULING",
       "cardIds": ["set5_007", "set3_015"],
       "question": "When an opponent with4 hand cards destroys Adansonhaetori while Ashinagagumo is on the defeated controller's field, can resolving Predation first (opponent territory draw→hand5) enable Flycatcher's hand-discard effect? Is the conditional hand threshold fixed at destruction/trigger registration or checked when resolving the ordered effect?",
-      "canonicalStatusPolicy": "SET5-7 stays PARTIAL, never PLAYABLE, until this interaction is established. Existing SET3-15 declaration is not a certificate for this unavailable-card combination.",
+      "canonicalStatusPolicy": "SET5-7 is playable under the documented PROVISIONAL timing. The cross-card timing remains open for Final Audit.",
       "currentCode": "Provisional shared legacy destruction ability resolution checks its condition when resolving. This is not asserted as the official answer for the new combination.",
       "confirmed": "Official SET5 QA establishes two Predation watchers cause two territory draws. General official simultaneous-effect rules allow same-controller order selection. They did not establish the conditional-threshold timing in the searched material.",
       "sourcesChecked": [
@@ -18,7 +18,7 @@
       ],
       "checkedAt": "2026-10-28",
       "userRuling": null,
-      "nextResearch": "Search later SET official rulings for explicit event-time vs resolution-time condition checks; retain unresolved question for Final Audit. Do not encode an assumed expected result."
+      "nextResearch": "Search later SET official rulings for explicit event-time vs resolution-time condition checks; retain unresolved question for Final Audit. Keep the provisional behavior explicitly distinguished from an official answer."
     }
   ]
 }

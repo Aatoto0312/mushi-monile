@@ -27,7 +27,7 @@
   }
 
   function getDef(instance) {
-    return global.getCardDefinition ? getCardDefinition(instance.cardId) : null;
+    return global.getCardDefinition ? getInstanceDefinition(instance) : null;
   }
 
   function colorClass(def) {
@@ -57,8 +57,8 @@
     return colorLabel({ color: color });
   }
 
-  function getEffectiveColorValue(instance, def) {
-    return typeof global.getEffectiveColor === 'function' ? global.getEffectiveColor(instance) : def.color;
+  function getEffectiveColorValue(instance, def, state) {
+    return typeof global.getEffectiveColor === 'function' ? global.getEffectiveColor(instance,state) : def.color;
   }
 
   function modifierSummary(instance, state) {
@@ -68,7 +68,7 @@
     var baseAp = firstAttackAp(def.skills);
     var currentAp = baseAp == null ? null : effectiveAp(instance, state);
     var originalColor = def.color;
-    var currentColor = getEffectiveColorValue(instance, def);
+    var currentColor = getEffectiveColorValue(instance, def, state);
     return {
       baseHp: baseHp,
       maxHp: maxHp,
@@ -125,9 +125,11 @@
   }
 
   function effectiveAp(instance, state) {
-    var base = firstAttackAp((getDef(instance) || {}).skills);
+    var skills = (getDef(instance) || {}).skills || [];
+    var first = skills.find(function (s) { return s && s.timing === 'ATTACK'; });
+    var base = firstAttackAp(skills);
     if (base == null) return null;
-    return state && typeof global.getEffectiveAP === 'function' ? global.getEffectiveAP(state, instance, base) : base;
+    return state && typeof global.getEffectiveAP === 'function' ? global.getEffectiveAP(state, instance, base, first) : base;
   }
 
   // 場の虫カード1枚
@@ -289,7 +291,7 @@
 
   // 汎用レンダラ（カード種別に応じて分岐）
   function renderCard(instance, zone, state) {
-    if (instance.faceDown && (zone === ZONES.FIELD || zone === ZONES.FOOD)) return renderFaceDown(null, instance);
+    if (instance.faceDown && (zone === ZONES.FIELD || zone === ZONES.FOOD || zone === ZONES.DISCARD)) return renderFaceDown(null, instance);
     var def = getDef(instance);
     if (!def) { return renderFaceDown(null, instance); }
 
@@ -346,8 +348,9 @@
       var attName = attDef.name || '不明な強化カード';
       detail.attachments.push(attName);
       (attDef.enhancementEffects || []).forEach(function (effect) {
-        if (effect.stat === 'AP' && effect.amount) detail.apModifierSources.push(attName + ' ' + (effect.amount > 0 ? '+' : '') + effect.amount);
-        if (effect.stat === 'HP' && effect.amount) detail.hpModifierSources.push(attName + ' ' + (effect.amount > 0 ? '+' : '') + effect.amount);
+        var amount = global.attachmentStatAmount(state, instance, effect);
+        if (effect.stat === 'AP' && amount) detail.apModifierSources.push(attName + ' ' + (amount > 0 ? '+' : '') + amount);
+        if (effect.stat === 'HP' && amount) detail.hpModifierSources.push(attName + ' ' + (amount > 0 ? '+' : '') + amount);
       });
     });
     (instance.statModifiers || []).forEach(function (mod) {
@@ -358,7 +361,7 @@
     if (def.skills) {
       def.skills.forEach(function(s) {
         var effective = s.timing === 'ATTACK' && typeof global.getEffectiveAP === 'function'
-          ? global.getEffectiveAP(state, instance, s.baseAp || 0)
+          ? global.getEffectiveAP(state, instance, s.baseAp || 0, s)
           : null;
         detail.skills.push({
           name: s.name,

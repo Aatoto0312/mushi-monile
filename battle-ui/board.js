@@ -51,7 +51,7 @@
    if(targetGroup){const candidates=P.targetActions(targetGroup,ref);if(candidates.length)resolveVariant(candidates);return;}
    selected=ref;draw();showCard();
   }
-  function showCard(){const c=find(selected);if(!c)return;const body=open(c.name,(c.zone==='HAND'?'手札':c.controllerId===view.battle.viewerId?'自分の場':'カード')+'：行動を選択');const actions=vm.actions.filter(a=>a.sourceRef===selected);
+  function showCard(){const c=find(selected);if(!c)return;const body=open(c.name,(c.zone==='HAND'?'手札':c.zone==='DISCARD'?'捨て札':c.controllerId===view.battle.viewerId?'自分の場':'カード')+'：行動を選択');const actions=vm.actions.filter(a=>a.sourceRef===selected);
    const guide=document.createElement('p');guide.className='battle-action-guide';guide.textContent=(actions.some(a=>a.kind==='ATTACK'||a.kind==='MULTI_ATTACK')?'攻撃する → 技を選択 → 光る対象をタップ。':actions.some(a=>a.targetRef)?'対象名を確認して、使用する操作を選択してください。':'使用する操作を選択してください。')+' 詳細は「カード詳細」で確認できます。';body.append(guide);
    const attacks=P.attackGroups(vm.actions,selected);if(attacks.length){const b=button('攻撃する',showSkills);b.disabled=!enabled();body.append(b);}
    for(const a of actions.filter(a=>!['ATTACK','MULTI_ATTACK','ENHANCE'].includes(a.kind)))body.append(actionButton(a));
@@ -61,7 +61,7 @@
   }
   function details(c){const body=open(c.name,'カード詳細');if(c.hidden){body.textContent='カードの表面は非公開です。';return;}
    const grid=document.createElement('div');grid.className='detail-grid';const art=image(c);art.className='detail-art';grid.append(art);
-   const facts=document.createElement('p');facts.className='facts';facts.textContent='印刷コスト '+c.cost+(c.hp!=null?' / 現在HP '+c.hp+' / '+c.maxHp:'')+' / '+(c.definition.color||'無色');grid.append(facts);
+   const facts=document.createElement('p');facts.className='facts';facts.textContent='印刷コスト '+c.cost+(c.hp!=null?' / 現在HP '+c.hp+' / '+c.maxHp:'')+' / '+(c.color||c.definition.color||'無色');grid.append(facts);
    const skills=document.createElement('div');skills.className='skills-text';
    for(const skill of c.skills){const p=document.createElement('p');p.textContent='現在の技：'+skill.name+' / AP '+skill.ap;skills.append(p);}
    for(const skill of c.definition.skills||[]){const p=document.createElement('p');p.textContent=skill.name+' '+(skill.effectText||skill.description||(skill.effects||[]).map(effectText).join('、'));skills.append(p);}
@@ -95,7 +95,7 @@
   }
   function showDecision(){
    const d=vm.decision;if(!d||!enabled())return;
-   const body=open('カードを選択','効果の解決');chosen=[];
+   const body=open('カードを選択',d.prompt||'効果の解決');chosen=[];
    const summary=document.createElement('p');summary.textContent='選択中：0 / '+d.max+'枚（最大'+d.max+'枚）。カードをタップすると選択・解除できます。複数出す場合は、すべて選んでから決定してください。';body.append(summary);
    const list=document.createElement('div');list.className='online-choice-list';body.append(list);
    const confirm=button('選択を決定',()=>{const a=vm.actions.find(a=>a.id===d.actionId);if(a)execute(a,chosen.slice());},'CONFIRM_SELECTION');
@@ -105,7 +105,7 @@
    for(const dto of d.options.filter(x=>!x.hidden)){const c=P.publicCard(dto,definition);const row=document.createElement('details'),title=document.createElement('summary');title.textContent=P.optionLabel(dto,0,view.battle.viewerId);row.append(title,image(c));const text=document.createElement('p');text.textContent=(c.skills||[]).map(s=>s.name+' AP '+s.ap).join(' / ');row.append(text);previews.append(row);}body.append(previews);
    $('footer').append(confirm);if(d.cancelActionId){const action=vm.actions.find(a=>a.id===d.cancelActionId);if(action)$('footer').append(button('使用を取り消す',()=>execute(action),'CANCEL_CARD_USE'));}$('footer').hidden=false;refresh();
   }
-  function zones(player,zone){const body=open(player.id+' / '+zone,'公開範囲のカード');if(zone==='deck'){body.textContent='山札の内容と順序は非公開です。';return;}const list=document.createElement('div');list.className='zone-list';for(const dto of player[zone]||[]){const c=P.publicCard(dto,definition),b=button(c.name,()=>details(c));b.append(image(c));list.append(b);}body.append(list);}
+  function zones(player,zone){const body=open(player.id+' / '+zone,'公開範囲のカード');if(zone==='deck'){body.textContent='山札の内容と順序は非公開です。';return;}const list=document.createElement('div');list.className='zone-list';for(const dto of player[zone]||[]){const c=P.publicCard(dto,definition),b=button(c.name,()=>vm.actions.some(a=>a.sourceRef===c.ref)?tap(c.ref):details(c));b.append(image(c));list.append(b);}body.append(list);}
   function stats(role,player){const el=$(role);el.replaceChildren();const cost=document.createElement('span');cost.textContent='コスト';const value=document.createElement('b');value.textContent=player.availableCost;cost.append(value);el.append(cost);for(const [zone,label] of [['hand','手'],['deck','山'],['territory','縄'],['food','エサ'],['discard','捨']]){const b=button('',()=>zones(player,zone));b.append(document.createTextNode(label));const n=document.createElement('b');n.textContent=player.counts[zone];b.append(n);el.append(b);}}
   function draw(){
    if(!ctx||!vm)return;if(!vm.own.hand.length)expanded=false;arena.classList.toggle('hand-expanded',expanded);arena.dataset.mode=targetGroup?'target':'idle';

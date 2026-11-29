@@ -63,10 +63,14 @@
       if (!getPlayerZoneArray(state, move.playerId || holder.playerId, move.to)) { throw new Error('batchMoveCards: invalid destination'); }
       return { move: move, holder: holder };
     });
+    var foodChanges = prepared.some(function(entry){return entry.move.from === ZONES.FOOD || entry.move.to === ZONES.FOOD;});
+    var foodHp = foodChanges ? global.snapshotFoodAttachmentHp(state) : [];
     var moved = prepared.map(function (entry) {
       var move = entry.move;
-      return moveCard(state, move.instanceId, move.from, move.to, { playerId: move.playerId || entry.holder.playerId, faceDown: move.faceDown, runtimeFlags:move.runtimeFlags, deferEntryEffects: true });
+      return moveCard(state, move.instanceId, move.from, move.to, { playerId: move.playerId || entry.holder.playerId, faceDown: move.faceDown, runtimeFlags:move.runtimeFlags, deferEntryEffects: true, deferFoodHp: true, deferFamilyHp: true });
     });
+    if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);
+    if (prepared.some(function(entry){return entry.move.from === ZONES.FIELD || entry.move.to === ZONES.FIELD;})) global.refreshFieldFamilyGuards(state);
     // Exchanges must finish moving both cards before entry candidates are read.
     prepared.forEach(function(entry, index) {
       if (entry.move.from !== ZONES.FIELD && entry.move.to === ZONES.FIELD && global.resolveFieldEntryEffects) {
@@ -94,7 +98,7 @@
       delete card.runtimeFlags.damagePreventionTurns;
       delete card.runtimeFlags.damageShields;
     }
-    var def = global.getCardDefinition ? global.getCardDefinition(card.cardId) : null;
+    var def = global.getCardDefinition ? global.getInstanceDefinition(card) : null;
     if (def && def.type === CardTypes.INSECT) {
       card.currentHp = def.baseHp;
       card.baseHp = def.baseHp;
@@ -102,7 +106,7 @@
       card.usedSkills = [];
     }
     if (!def || !def.skills) { return; }
-    if(card.runtimeFlags&&card.runtimeFlags.suppressKeywordSkills){return;}
+    if(card.runtimeFlags&&card.runtimeFlags.suppressKeywordSkills || global.areInsectKeywordSkillsSuppressed && global.areInsectKeywordSkillsSuppressed(state,card)){return;}
     var gitai = def.skills.find(function (s) { return s.gitai === true; });
     if (!gitai) { return; }
     // 保護が予約される「次の相手ターン」のターン番号を計算。
@@ -125,7 +129,11 @@
     if (!instance) { return false; }
     if (instance.faceDown) { return false; }
     var flags = instance.runtimeFlags;
-    if (flags && flags.gitaiProtectedTurn === state.turnNumber) {
+    var mirrored=(instance.attachments||[]).some(function(att){return att.runtimeFlags&&att.runtimeFlags.mirrorReference;});
+    if(mirrored && flags && flags.nextOpponentTurnAfterEntry===state.turnNumber &&
+        !global.areInsectKeywordSkillsSuppressed(state,instance) &&
+        (global.getInstanceDefinition(instance).skills||[]).some(function(skill){return skill.gitai;})) return false;
+    if (!mirrored && flags && flags.gitaiProtectedTurn === state.turnNumber) {
       return false;
     }
     if(flags&&flags.preventAttackTargetTurn===state.turnNumber){return false;}
@@ -139,6 +147,33 @@
     return true;
   }
 
+  // Shared by target discovery and the authoritative zone transition.
+  function findDiscardRevivalBlocker(state) {
+    for (var playerId of state.playerOrder) {
+      for (var host of state.player(playerId).field) {
+        if (host.faceDown) continue;
+        var hostDefinition = global.getInstanceDefinition(host);
+        var blocksRevival = hostDefinition && (hostDefinition.passiveAbilities || []).some(function (ability) {
+          return (ability.effects || []).some(function (effect) {
+            return effect.type === 'BLOCK_DISCARD_TO_FIELD_INSECT_SUMMONS';
+          });
+        });
+        if (blocksRevival && !global.areInsectKeywordSkillsSuppressed(state, host)) return hostDefinition;
+        for (var attachment of host.attachments || []) {
+          var definition = global.getCardDefinition(attachment.cardId);
+          if (definition && (definition.enhancementEffects || []).some(function (effect) {
+            return effect.type === 'BLOCK_DISCARD_TO_FIELD_INSECT_SUMMONS' && effect.scope === 'BOTH_PLAYERS';
+          })) return definition;
+        }
+      }
+    }
+    return null;
+  }
+
+  function discardRevivalBlocked(state) {
+    return !!findDiscardRevivalBlocker(state);
+  }
+
   function moveCard(state, instanceId, fromZone, toZone, opts) {
     opts = opts || {};
     var holder = findAnywhere(state, instanceId);
@@ -146,19 +181,11 @@
       throw new Error('moveCard: instance not found ' + instanceId);
     }
 
-    // 幻惑の蛍袋: while attached to a face-up insect on either field,
-    // neither player may summon an insect directly from the discard pile.
-    if(fromZone===ZONES.DISCARD&&toZone===ZONES.FIELD){
-      var movingDef=global.getCardDefinition&&global.getCardDefinition(holder.instance.cardId);
-      if(movingDef&&movingDef.type==='INSECT'){
-        var summonLocked=['P1','P2'].some(function(pid){
-          return state.player(pid).field.some(function(host){
-            return !host.faceDown&&(host.attachments||[]).some(function(att){
-              var def=global.getCardDefinition&&global.getCardDefinition(att.cardId);return !!(def&&(def.enhancementEffects||[]).some(function(effect){return effect.type==='BLOCK_DISCARD_TO_FIELD_INSECT_SUMMONS'&&effect.scope==='BOTH_PLAYERS';}));
-            });
-          });
-        });
-        if(summonLocked)throw new Error('幻惑の蛍袋: 捨て札から虫を場に出せません');
+    if (fromZone === ZONES.DISCARD && toZone === ZONES.FIELD && !opts.captureFromBattle) {
+      var definition = global.getCardDefinition && global.getInstanceDefinition(holder.instance);
+      var blocker = definition && definition.type === 'INSECT' && findDiscardRevivalBlocker(state);
+      if (blocker) {
+        throw new Error(blocker.name + 'の効果で捨て札から虫を場に出せません');
       }
     }
     var sourcePlayerId = holder.playerId;
@@ -183,7 +210,10 @@
       throw new Error('moveCard: instance not in fromZone ' + instanceId + ' ' + fromZone);
     }
 
+    var foodHp = !opts.deferFoodHp && (fromZone === ZONES.FOOD || toZone === ZONES.FOOD) ? global.snapshotFoodAttachmentHp(state) : [];
     var card = fromArr.splice(idx, 1)[0];
+    var mirrorSourceLeft=fromZone===ZONES.FIELD && toZone!==ZONES.FIELD && !card.faceDown;
+    var oldFieldEntry=card.runtimeFlags&&card.runtimeFlags.fieldEntrySerial||0;
     if(fromZone===ZONES.TERRITORY&&toZone!==ZONES.TERRITORY&&fromArr.length===0){
       var territoryGrant=state.player(sourcePlayerId).territoryTriggerGrant;
       if(territoryGrant)territoryGrant.active=false;
@@ -197,7 +227,7 @@
     if (fromZone === ZONES.FIELD) {
       // ONCE_PER_FIELD_STAY の使用履歴のみリセット
       if (card.usedSkills && card.usedSkills.length > 0) {
-        var def = global.getCardDefinition ? global.getCardDefinition(card.cardId) : null;
+        var def = global.getCardDefinition ? global.getInstanceDefinition(card) : null;
         if (def && def.skills) {
           var fieldStaySkills = def.skills.filter(function (s) {
             return s.usageLimit === 'ONCE_PER_FIELD_STAY';
@@ -212,6 +242,10 @@
       // 一時的な statModifier を全消去 (場を離れたら消える)
       pruneStatModifiers(state, card, true);
       if (card.runtimeFlags) {
+        delete card.runtimeFlags.fieldFamilyHp;
+        delete card.runtimeFlags.receivedFirstSpellStat;
+        if(card.runtimeFlags.linkedConcealment){delete card.runtimeFlags.linkedConcealment;card.faceDown=false;}
+        delete card.runtimeFlags.faceDownDiscardOnDestruction;
         delete card.runtimeFlags.unhealableDamage;
         delete card.runtimeFlags.damageDoesNotHeal;
         delete card.runtimeFlags.destroyOnAttackTurn;
@@ -222,7 +256,9 @@
         delete card.runtimeFlags.spellImmunityTurn;
         delete card.runtimeFlags.ignoreWeaknessTurn;
         delete card.runtimeFlags.destroyAtEndTurn;
+        delete card.runtimeFlags.discardFaceDownAtEndTurn;
         delete card.runtimeFlags.suppressKeywordSkills;
+        delete card.runtimeFlags.loseSkillEffects;
         delete card.runtimeFlags.suppressDestructionKeywordUntilTurn;
         if(card.runtimeFlags.revealOnPlayerTurn){card.faceDown=false;delete card.runtimeFlags.revealOnPlayerTurn;}
         delete card.runtimeFlags.trackedByAttachmentIds;
@@ -260,8 +296,19 @@
     }
 
     toArr.push(card);
+    if(mirrorSourceLeft && global.resolveMirrorSourceDeparture) global.resolveMirrorSourceDeparture(state,card.instanceId,oldFieldEntry);
+    if (fromZone===ZONES.FIELD && global.refreshLinkedConcealments) global.refreshLinkedConcealments(state);
+    if (!opts.deferFamilyHp && (fromZone === ZONES.FIELD || toZone === ZONES.FIELD)) global.refreshFieldFamilyGuards(state);
+    if (foodHp.length) global.refreshFoodAttachmentHp(state,foodHp);
+    if (!opts.deferSpearCheck && global.requestSpearHostRevalidation && (fromZone === ZONES.FIELD ||
+        (fromZone === ZONES.FOOD && global.suppliesFoodTraitAura(card)))) {
+      global.requestSpearHostRevalidation(state);
+    }
     if (fromZone !== ZONES.FIELD && toZone === ZONES.FIELD && !opts.deferEntryEffects && global.resolveFieldEntryEffects) {
       global.resolveFieldEntryEffects(state, card.instanceId);
+    }
+    if (fromZone === ZONES.HAND && toZone === ZONES.FOOD && !card.faceDown && global.resolveFoodPlacementEffect) {
+      global.resolveFoodPlacementEffect(state, card, destPlayerId);
     }
     return card;
   }
@@ -272,5 +319,6 @@
   global.findAttachment = findAttachment;
   global.batchMoveCards = batchMoveCards;
   global.isAttackTargetable = isAttackTargetable;
+  global.isDiscardRevivalBlocked = discardRevivalBlocked;
   global.moveCard = moveCard;
 })(typeof window !== 'undefined' ? window : globalThis);

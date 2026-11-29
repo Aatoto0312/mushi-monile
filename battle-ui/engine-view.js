@@ -11,6 +11,7 @@ function run(r,s,op,ids=[]){const c=r.context,p=op.playerId;
     case 'ENHANCE':return c.useEnhancement(s,p,op.source,op.target,op.color);
     case 'ATTACK':return c.performAttack(s,op.source,op.target,op.targetType,op.skillId,op.sacrifice);
     case 'MULTI_ATTACK':return c.beginMultiTargetAttackSelection(s,op.source,op.skillId);
+    case 'DISCARD_ABILITY':return c.activateDiscardAbility(s,p,op.source,op.abilityIndex);
     case 'FIELD_ABILITY':return c.activateFieldAbility(s,p,op.source,op.abilityIndex);
     case 'END':return c.endTurn(s);
     case 'CHOICE':return c.resolveChoiceSelection(s,p,op.value);
@@ -44,19 +45,20 @@ function prepareView(r,s,viewer){
     // Visibility follows the current zone, never a stale territory flag.
     const hidden=forceHidden||zone==='DECK'||zone==='HAND'&&pid!==viewer||zone==='RESOLVING'&&pid!==viewer||['FIELD','FOOD','TERRITORY','DISCARD'].includes(zone)&&!!inst.faceDown&&!(inspectOwnHidden&&zone==='FOOD'&&pid===viewer);
     if(hidden)return {ref:ref(inst.instanceId),hidden:true,label:'裏向きのカード',zone};
-    const d=c.getCardDefinition(inst.cardId);
+    const d=c.getInstanceDefinition(inst);
     const result={ref:ref(inst.instanceId),hidden:false,zone,cardId:inst.cardId,name:d?d.name:'カード',ownerId:inst.ownerId,controllerId:pid};
+    if (d && zone === 'FOOD') result.color = c.getEffectiveColor(inst,s);
     if(d&&d.type==='INSECT'){
-      result.currentHp=inst.currentHp;result.maxHp=c.calculateMaxHp(inst,s);result.color=c.getEffectiveColor(inst);result.attacked=!!inst.attackedThisTurn;
+      result.currentHp=inst.currentHp;result.maxHp=c.calculateMaxHp(inst,s);result.color=c.getEffectiveColor(inst,s);result.attacked=!!inst.attackedThisTurn;
       result.skills=c.getEffectiveAttackSkills(s,inst).map(skill=>({name:skill.name,ap:c.getEffectiveAP(s,inst,skill.baseAp,skill)}));
     }
     if(inst.attachments)result.attachments=inst.attachments.map(a=>card(a,'ATTACHMENT',pid));
     return result;
   }
   function locate(id,forceHidden=false,inspectOwnHidden=false){const attachment=c.findAttachment(s,id),holder=attachment||c.findAnywhere(s,id);return holder?card(holder.instance,attachment?'ATTACHMENT':holder.zone,holder.playerId,forceHidden||!!(attachment&&attachment.host.faceDown),inspectOwnHidden):{ref:ref(id),hidden:true,label:'カード',zone:'UNKNOWN'};}
-  function publicName(id){const h=c.findAttachment(s,id)||c.findAnywhere(s,id);if(!h||h.instance.faceDown||h.host&&h.host.faceDown||!h.host&&!['FIELD','DISCARD','RESOLVING','ATTACHMENT'].includes(h.zone))return 'カード';const d=c.getCardDefinition(h.instance.cardId);return d?d.name:'カード';}
-  const labels={DECK_CARD_REVEALED:'山札のカードを公開',SPELL_COUNTERED:'術打ち消し',SPELL_TARGET_REVEALED:'使用対象を公開',ATTACK_RESET:'再攻撃可能',COST_GAIN:'コスト獲得',SUMMON:'登場',SPELL_USED:'術使用',ENHANCEMENT_USED:'強化装着',ATTACK:'技使用',DAMAGE:'ダメージ',DESTROY:'破壊',DESTROY_REPLACED:'破壊置換・回復',STAT_CHANGE:'能力修正',GAME_OVER:'対戦終了'};
-  const publicLog=(s.battleEvents||[]).filter(e=>Object.hasOwn(labels,e.type)&&Number.isInteger(e.id)&&Number.isInteger(e.turnNumber)).slice(-100).map(e=>{if(e.type==='DECK_CARD_REVEALED'){const revealed=c.getCardDefinition(e.cardId);return {id:e.id,turn:e.turnNumber,text:'山札のカードを公開 '+(revealed?revealed.name:'カード')};}if(e.type==='SPELL_TARGET_REVEALED'){const declared=c.getCardDefinition(e.cardId);return {id:e.id,turn:e.turnNumber,text:'使用対象を公開 '+(declared&&declared.type==='INSECT'?declared.name:'カード')};}let actor=e.playerId||(e.type==='ATTACK'?e.activePlayerId:null),text=(['P1','P2'].includes(actor)?(viewer==='SPECTATOR'?actor:actor===viewer?'あなた':'相手')+'：':'')+labels[e.type];if(e.sourceInstanceId)text+=' '+publicName(e.sourceInstanceId);if(e.type==='ATTACK'){const h=c.findAnywhere(s,e.sourceInstanceId),d=h&&!h.instance.faceDown&&h.zone==='FIELD'&&c.getCardDefinition(h.instance.cardId),skill=d&&d.skills.find(x=>x.id===e.skillId);if(skill)text+='「'+skill.name+'」';}if(e.targetInstanceId)text+=' → '+publicName(e.targetInstanceId);if(e.type==='COST_GAIN'&&Number.isFinite(e.amount))text+=' +'+e.amount;if(e.type==='DAMAGE'&&Number.isFinite(e.damage))text+=' '+e.damage;if(e.type==='STAT_CHANGE'&&['HP','AP'].includes(e.stat)&&Number.isFinite(e.amount))text+=' '+e.stat+(e.amount>=0?'+':'')+e.amount;return {id:e.id,turn:e.turnNumber,text};});
+  function publicName(id){const h=c.findAttachment(s,id)||c.findAnywhere(s,id);if(!h||h.instance.faceDown||h.host&&h.host.faceDown||!h.host&&!['FIELD','DISCARD','RESOLVING','ATTACHMENT'].includes(h.zone))return 'カード';const d=c.getInstanceDefinition(h.instance);return d?d.name:'カード';}
+  const labels={TERRITORY_CARD_REVEALED:'縄張りのカードを公開',DECK_CARD_REVEALED:'山札のカードを公開',SPELL_COUNTERED:'術打ち消し',SPELL_TARGET_REVEALED:'使用対象を公開',ATTACK_RESET:'再攻撃可能',COST_GAIN:'コスト獲得',SUMMON:'登場',SPELL_USED:'術使用',ENHANCEMENT_USED:'強化装着',ATTACK:'技使用',DAMAGE:'ダメージ',DESTROY:'破壊',DESTROY_REPLACED:'破壊置換・回復',STAT_CHANGE:'能力修正',GAME_OVER:'対戦終了'};
+  const publicLog=(s.battleEvents||[]).filter(e=>Object.hasOwn(labels,e.type)&&Number.isInteger(e.id)&&Number.isInteger(e.turnNumber)).slice(-100).map(e=>{if(e.type==='DECK_CARD_REVEALED'||e.type==='TERRITORY_CARD_REVEALED'){const revealed=c.getCardDefinition(e.cardId);return {id:e.id,turn:e.turnNumber,text:labels[e.type]+' '+(revealed?revealed.name:'カード')};}if(e.type==='SPELL_TARGET_REVEALED'){const declared=c.getCardDefinition(e.cardId);return {id:e.id,turn:e.turnNumber,text:'使用対象を公開 '+(declared&&declared.type==='INSECT'?declared.name:'カード')};}let actor=e.playerId||(e.type==='ATTACK'?e.activePlayerId:null),text=(['P1','P2'].includes(actor)?(viewer==='SPECTATOR'?actor:actor===viewer?'あなた':'相手')+'：':'')+labels[e.type];if(e.sourceInstanceId)text+=' '+publicName(e.sourceInstanceId);if(e.type==='ATTACK'){const h=c.findAnywhere(s,e.sourceInstanceId),d=h&&!h.instance.faceDown&&h.zone==='FIELD'&&c.getInstanceDefinition(h.instance),skill=d&&d.skills.find(x=>x.id===e.skillId);if(skill)text+='「'+skill.name+'」';}if(e.targetInstanceId)text+=' → '+publicName(e.targetInstanceId);if(e.type==='COST_GAIN'&&Number.isFinite(e.amount))text+=' +'+e.amount;if(e.type==='DAMAGE'&&Number.isFinite(e.damage))text+=' '+e.damage;if(e.type==='STAT_CHANGE'&&['HP','AP'].includes(e.stat)&&Number.isFinite(e.amount))text+=' '+e.stat+(e.amount>=0?'+':'')+e.amount;return {id:e.id,turn:e.turnNumber,text};});
   const view={viewerId:viewer,turn:s.turnNumber,phase:s.phase,activePlayerId:s.activePlayerId,firstPlayerId:s.firstPlayerId,winner:s.winner||null,players:{},actions:[],decision:null,unsupportedDecision:false,blockedReason:null,publicLog};
   for(const pid of s.playerOrder){const p=s.player(pid),out={id:pid,availableCost:p.availableCost,counts:{}};
     for(const zone of ['hand','deck','territory','food','field','discard','resolving']){out.counts[zone]=p[zone].length;if(zone!=='deck')out[zone]=p[zone].map(inst=>card(inst,zone.toUpperCase(),pid));}
@@ -65,7 +67,7 @@ function prepareView(r,s,viewer){
     view.players[pid]=out;
   }
   if(viewer==='SPECTATOR')return {view,capabilities};
-  const title=id=>{const h=c.findAnywhere(s,id)||c.findAttachment(s,id),d=h&&c.getCardDefinition(h.instance.cardId);return d?d.name:'カード';};
+  const title=id=>{const h=c.findAnywhere(s,id)||c.findAttachment(s,id),d=h&&c.getInstanceDefinition(h.instance);return d?d.name:'カード';};
   function add(operation,label,source,target,selectionIds=[],preview=true){
     const op={...operation,playerId:viewer};
     if(preview){try{const draft=r.restore(s);run(r,draft,op);if(JSON.stringify(draft)===JSON.stringify(s))return;}catch{return;}}
@@ -104,6 +106,7 @@ function prepareView(r,s,viewer){
       const id=add({kind},'選択を決定',null,null,options,false);
       view.decision={actionId:id,min,max,exact:bounds.exactSelections??(kind==='CARDS'?null:1),ordered:true,firstOptions:pending.firstSelectionOptions?.filter(id=>options.includes(id)).map(ref)||null,
         options:options.map(id=>locate(id,!!pending.hiddenSelection,!!pending.continuation?.effect?.inspectOwnHidden)),atMostOneGroups:(entryConstraints?entryConstraints.atMostOneGroups:pending.selectionAtMostOneGroups||[]).map(group=>group.map(ref)),groups:(pending.selectionGroups||[]).map(group=>group.map(ref)),partitions:(pending.selectionPartitions||[]).map(group=>group.map(ref)),combinations:((batchStatus&&batchStatus.allowedCombinations)||pending.allowedCombinations||[]).map(group=>group.map(ref))};
+      if(pending.selectionPurpose==='HALVE_FIELDS')view.decision.prompt=pending.prompt;
       if(c.canCancelPendingCardUse&&c.canCancelPendingCardUse(s,viewer))view.decision.cancelActionId=add({kind:'CANCEL_CARD_USE'},'カードの使用を取り消す');
       if(pending.hiddenSelection)view.decision.options.sort((a,b)=>a.ref.localeCompare(b.ref));
     }
@@ -129,6 +132,8 @@ function prepareView(r,s,viewer){
         }
       }
     }
+    for(const ability of c.getDiscardAbilityActions(s,viewer))add({kind:'DISCARD_ABILITY',source:ability.source,abilityIndex:ability.abilityIndex},
+      '捨て札の特性：'+ability.label+'（コスト'+ability.cost+'）',ability.source);
     for(const source of player.field){
       for(const ability of c.getFieldAbilityActions(s,viewer,source.instanceId))add({kind:'FIELD_ABILITY',source:source.instanceId,abilityIndex:ability.abilityIndex},'特性：'+ability.label,source.instanceId);
       for(const skill of c.getEffectiveAttackSkills(s,source)){

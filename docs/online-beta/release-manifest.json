@@ -1,31 +1,31 @@
 {
-  "createdAt": "2026-11-16T16:14:05.839Z",
-  "assetVersion": "requested-batch-513-v1",
-  "sourceHead": "2dbd4ee36d75761962a05eb64795eedbb3a87f76",
-  "mainHead": "359fb61dc086c9aae108c5512f45c8a6b4ec2242",
+  "createdAt": "2026-11-29T04:02:56.765Z",
+  "assetVersion": "issue20-final-wave-v1",
+  "sourceHead": "5483cc0430b04c1ebbdb52034a6fe669cb2b5497",
+  "mainHead": "8a3418e2e9042175112e673e3ffe2d71d809d270",
   "versions": {
     "protocol": "mushi-online/1",
-    "engine": "168b9004a751cc3c71fae8ad663ee2da68f46ce075d942b9db692668c7eec5c8",
-    "cards": "48e2072537dd1ca50e48a64524e351c99a730eca23aec118aebb260a8c78c315"
+    "engine": "866355e91f2324a015362453c548ca1c523265dac4bcf56599b644301b51fbb2",
+    "cards": "0fcf785b068af28bb7a5fc85feefb37692508fae309531011644de8dcb0ab0dd"
   },
   "runtime": {
     "protocol": "mushi-online/1",
-    "engine": "168b9004a751cc3c71fae8ad663ee2da68f46ce075d942b9db692668c7eec5c8",
-    "cards": "48e2072537dd1ca50e48a64524e351c99a730eca23aec118aebb260a8c78c315",
+    "engine": "866355e91f2324a015362453c548ca1c523265dac4bcf56599b644301b51fbb2",
+    "cards": "0fcf785b068af28bb7a5fc85feefb37692508fae309531011644de8dcb0ab0dd",
     "catalogCount": 565,
-    "playableCount": 513
+    "playableCount": 565
   },
   "files": [
     {
       "path": "battle-ui/board.css",
-      "bytes": 9459,
-      "sha256": "ea85abb976ad710bb7147f9fe42205fd320efe6f1ea79a235c88aad0cc6400fd",
+      "bytes": 9458,
+      "sha256": "b9b8dd4f5a9e665d9557dc6a3ceab8bcf043529f242feba7cb7fd7384ea06ec8",
       "main": "modified"
     },
     {
       "path": "battle-ui/board.js",
-      "bytes": 21271,
-      "sha256": "2bcb34c58056bdfaef08fda92b9f2d8a95cb218eec31154ebd7a2cc97b152a56",
+      "bytes": 21372,
+      "sha256": "27207d969fdd9b3702fea334539c828eea66af0b7e115d16a7994bed987ef91e",
       "main": "modified"
     },
     {
@@ -48,20 +48,20 @@
     },
     {
       "path": "battle-ui/cpu.css",
-      "bytes": 1060,
-      "sha256": "0b07cf31b53f4ce82f2bdc09707ef1480b72eb4c698ba1a2a7af356339c084fd",
+      "bytes": 1059,
+      "sha256": "abff6717ecb7654c0547c0f13f32a23514934157eef895376eab6e49f11f23f3",
       "main": "modified"
     },
     {
       "path": "battle-ui/engine-view.js",
-      "bytes": 15082,
-      "sha256": "1e5ed4fc490955d52285fe964d5b739d969b8a3cfd2f9e26e16078ce8bfc9117",
+      "bytes": 15649,
+      "sha256": "5b903229de4449f8cded697a57049c4da339fb8a6caa72c18d81ad52b4bcca50",
       "main": "modified"
     },
     {
       "path": "battle-ui/new-ui.css",
-      "bytes": 16170,
-      "sha256": "87d39b932edc06f0e4fccece19ee13d438878bded8678f52331c09700cf33d4c",
+      "bytes": 16168,
+      "sha256": "459439f8beba543954769ba4c9033b808cd91cc06eb8fde4b63190a85b766cd6",
       "main": "modified"
     },
     {
@@ -108,8 +108,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 17380,
-      "sha256": "9eb7fe08f2327d7fec16ad97b6a7197f6b4daa91aa99fdfc8b0bc3fe1d365615",
+      "bytes": 17403,
+      "sha256": "388a4951746cea07c0a82f18edba4e6aa607b64239456121d5ec973140452bc8",
       "main": "modified"
     },
     {
@@ -122,19 +122,19 @@
       "path": "js/cards/batch-deck-cards.js",
       "bytes": 1960,
       "sha256": "1ccd04333a952e48df578afdaff06661adeb760646a1e645cd787d9d21d18247",
-      "main": "added"
+      "main": "unchanged"
     },
     {
       "path": "js/cards/batch-enhancement-cards.js",
-      "bytes": 2428,
-      "sha256": "e5d024b8ea73756ec3bed21c7155978822fc4c03f91fe374eb80dd8cab58d003",
-      "main": "added"
+      "bytes": 5061,
+      "sha256": "7849ecde5ccb28f6584006ac677538c03beedfd8e38dcc40c6f9f20804246bbe",
+      "main": "modified"
     },
     {
       "path": "js/cards/batch-insect-cards.js",
-      "bytes": 2782,
-      "sha256": "9dd2d91b873f751fb38a346bc305ec89869bd7b73e66a9c3268e62e5ade4b0de",
-      "main": "added"
+      "bytes": 3668,
+      "sha256": "211394e5bd0b7e23bdc2a9be701101ae9c57f0275703b522a4c8b1ef5fb76bfe",
+      "main": "modified"
     },
     {
       "path": "js/cards/card-definition.js",
@@ -150,9 +150,9 @@
     },
     {
       "path": "js/cards/card-registry.js",
-      "bytes": 1953,
-      "sha256": "f90accaf0e6756057eb2010d7f1ab4b5029f660ca46375584079ed36e471e9f9",
-      "main": "unchanged"
+      "bytes": 2820,
+      "sha256": "87833217885ca6839f79d64dbb57a46ee1688b7811996a6eaeeebb2eec477251",
+      "main": "modified"
     },
     {
       "path": "js/cards/catalog-card-loader.js",
@@ -174,8 +174,8 @@
     },
     {
       "path": "js/cards/expansion-economy-cards.js",
-      "bytes": 13659,
-      "sha256": "5a1bc5066c2249b1882505f649115fdd7e1f1f95ba4c8e719385c8de279ffb47",
+      "bytes": 15100,
+      "sha256": "99337ae08c3a3ea24368019ea51bc8bd613bd9134c53b197bf9e0784bf549977",
       "main": "modified"
     },
     {
@@ -186,9 +186,9 @@
     },
     {
       "path": "js/cards/expansion-predicate-cards.js",
-      "bytes": 7522,
-      "sha256": "8447e62cc327f1cdfec6eea0d37e917ae71beda5aace4113f87c4ad3e7da1cea",
-      "main": "unchanged"
+      "bytes": 8494,
+      "sha256": "8d59801d85ed53e2b01e0d5001c6b61bf324abd083f281d6b6f20fec7944d850",
+      "main": "modified"
     },
     {
       "path": "js/cards/expansion-repeat-cards.js",
@@ -203,10 +203,16 @@
       "main": "unchanged"
     },
     {
+      "path": "js/cards/food-and-discard-traits.js",
+      "bytes": 6518,
+      "sha256": "1aeff0f384a3cb7869a69f72f2c55ab08f37a015d6f5faa2947f582195100258",
+      "main": "added"
+    },
+    {
       "path": "js/cards/full-catalog-data.js",
       "bytes": 713525,
       "sha256": "24b40064f3e16e53e15dbda6e14c5af38bebd4314c64edd7b45aa536f4ffc738",
-      "main": "modified"
+      "main": "unchanged"
     },
     {
       "path": "js/cards/set1-cards.js",
@@ -234,9 +240,9 @@
     },
     {
       "path": "js/cards/set5-cards.js",
-      "bytes": 12944,
-      "sha256": "947086398a93286a49b35364fee11ee2c3d6525872db9c717b9b207bba4be333",
-      "main": "unchanged"
+      "bytes": 14579,
+      "sha256": "85035d0d0555f0d4a6acda2b811fa19fb0e5935a7b1671b61dd3846638e3204d",
+      "main": "modified"
     },
     {
       "path": "js/cards/starter-cards.js",
@@ -264,14 +270,14 @@
     },
     {
       "path": "js/engine/battle-engine.js",
-      "bytes": 369394,
-      "sha256": "47f3b1656cbdcfde27dedf796dc8c4917b5831c1e8a265c81fad86a626b1f27a",
+      "bytes": 430302,
+      "sha256": "20d24f4cab8e846180cbdf2426e7dde048fc7c70372fa7ea4dce3121662f36c8",
       "main": "modified"
     },
     {
       "path": "js/engine/cpu-agent.js",
-      "bytes": 19591,
-      "sha256": "57ebe681b9ef4a62d979c3d4f68786a1d34ca2fffdc17dcafa7fd36b78e935e3",
+      "bytes": 20007,
+      "sha256": "ce548b0d0816396c469b20a7c2f3e2f37b0ead6f5122d8b98e41bb6c0efad253",
       "main": "modified"
     },
     {
@@ -300,9 +306,9 @@
     },
     {
       "path": "js/engine/stat-modifier.js",
-      "bytes": 13841,
-      "sha256": "14cb121671accab31299cd7297faaf425fb41e269be33ba713701abfd6d0632b",
-      "main": "unchanged"
+      "bytes": 17483,
+      "sha256": "32aa1ae358789cc153ff611fb68b8d40372a86eac6597f3c4ea2c8cd0c174634",
+      "main": "modified"
     },
     {
       "path": "js/engine/turn-engine.js",
@@ -312,8 +318,8 @@
     },
     {
       "path": "js/engine/zone-engine.js",
-      "bytes": 12796,
-      "sha256": "32b401f5a11b8e7a56e986dd2a5f375cee1973fb2fc3707468de1c50ce82e92f",
+      "bytes": 16056,
+      "sha256": "c82642010ac8ecb07c5b427a2756a5d86a277f0f0e9d9c38936cd721e87c96fc",
       "main": "modified"
     },
     {
@@ -330,15 +336,15 @@
     },
     {
       "path": "js/ui/battle-compact.js",
-      "bytes": 7278,
-      "sha256": "1bf6b3c91af5ece5a8adc48c9557cbad44734869f58cde912b2017aec4f994cc",
-      "main": "unchanged"
+      "bytes": 7488,
+      "sha256": "83e3b57bad301849da9f5d4aa109a2200008c89ff73c8e66ecdbb4a5afc4cb95",
+      "main": "modified"
     },
     {
       "path": "js/ui/battle-experience.js",
-      "bytes": 13684,
-      "sha256": "11e2f124ce43915a89b3e35ac93e6cdcc54ec21dd23d2b7b220e5e44b5a01a05",
-      "main": "unchanged"
+      "bytes": 13755,
+      "sha256": "abdbc523c9d9fe46a079df072285efae9124a1b0a842402ff139b3580c279416",
+      "main": "modified"
     },
     {
       "path": "js/ui/battle-log-ui.js",
@@ -348,8 +354,8 @@
     },
     {
       "path": "js/ui/battle-ui.js",
-      "bytes": 92259,
-      "sha256": "d701c200bda03baef207b9d6b20f3d5798ca1ef5fc20ce41326000b7556eeccb",
+      "bytes": 93921,
+      "sha256": "d6d582e9b43266c03928ea47cae1c38aa8a7131529cf75cd333d0df4c674e01f",
       "main": "modified"
     },
     {
@@ -360,9 +366,9 @@
     },
     {
       "path": "js/ui/card-ui.js",
-      "bytes": 15214,
-      "sha256": "2a244c5ffc567908a25c96859457c548b5272a6a4f37080f8edc918a26b647fe",
-      "main": "unchanged"
+      "bytes": 15413,
+      "sha256": "4015588bc6e63685250fc03b66411222801d1e53c2d312be5295d09c9b8f43be",
+      "main": "modified"
     },
     {
       "path": "js/ui/cpu-toast.js",
@@ -372,14 +378,14 @@
     },
     {
       "path": "online-b.html",
-      "bytes": 5335,
-      "sha256": "e65309b74a77832f0177ff20b473a8c3911e403016b70d2cef7261261841e4aa",
+      "bytes": 5381,
+      "sha256": "43ab3bf92dfff83d76b3bbd614d2276438335e46c71703f10a19d0b975e20b43",
       "main": "modified"
     },
     {
       "path": "online.html",
-      "bytes": 5686,
-      "sha256": "00b23acbcbacb62cf1409c54db5b522f4ddf882f8a14295e5df8dc2ee21bbb94",
+      "bytes": 5736,
+      "sha256": "f3c434888a00c62689fb52fdc7ed0c8f7bd45453a52afb7891aa312d9f88df8e",
       "main": "modified"
     },
     {
@@ -390,8 +396,8 @@
     },
     {
       "path": "online/client.js",
-      "bytes": 26667,
-      "sha256": "71aeb220e92d1fbdc3082c2dc688872c1b6c69e8344cb0d1c8fd8023a377164c",
+      "bytes": 26696,
+      "sha256": "4e6705f319fe90db82b07de235a05e70bdf53bab6fb94d1cfc1caf246703edd8",
       "main": "modified"
     },
     {
@@ -403,7 +409,7 @@
     {
       "path": "online/contract.json",
       "bytes": 194,
-      "sha256": "231e9a4e66d7b32f66b1c00b097b1b91666556c6c2dad125d35b0ba58d146b45",
+      "sha256": "b446c3fe5a355cfbf2c00b638bc50d9685c86d03e6f6f2fd24a7a7e8cd4559f0",
       "main": "modified"
     },
     {
@@ -414,8 +420,8 @@
     },
     {
       "path": "prototype-b/base.css",
-      "bytes": 9628,
-      "sha256": "1431317934a172f67db728f3b6575e5e80a02ce9b6b5629e872569c12fd8e455",
+      "bytes": 9627,
+      "sha256": "2a4416b39baf77ae8b48e6f0148a84a922b2b74e49eba22a9731005ecdbb9508",
       "main": "modified"
     },
     {
@@ -426,8 +432,8 @@
     },
     {
       "path": "prototype-b/style.css",
-      "bytes": 12538,
-      "sha256": "19d06cd6e15faf6f584d17d5966c791cf17bdab8ff3e737f0dc65abebe218886",
+      "bytes": 12536,
+      "sha256": "37f1881ea7102a89e6eb58b50df4e72227ac1b2e22a250175361b4e1647f70da",
       "main": "modified"
     },
     {
@@ -570,8 +576,8 @@
     },
     {
       "path": "toolbox.html",
-      "bytes": 10708,
-      "sha256": "654edae32b61886abb3c26694fb7ca173046bedf5d82160a5b6a9b2188de85bb",
+      "bytes": 10756,
+      "sha256": "3d14c9b8fce2fe655f0db7cf225c0efa5a60bc6270e2f373dbf8f4a9e2340270",
       "main": "modified"
     },
     {

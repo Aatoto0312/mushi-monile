@@ -961,3 +961,92 @@ module.exports={
     "notes": "Only existing Engine metadata composition; no attack-tail or cost-handling change."
   }
 };
+
+module.exports.set6_014 = {
+  "id": "set6_014",
+  "name": "セミヤドリガ（幼虫）",
+  "status": "PLAYABLE",
+  "audited": false,
+  "image": "https://mushijingi.com/images/card/387.jpg",
+  "sourceProvenance": "Catalog record set6_014 and executable final-wave scenario.",
+  "officialRulings": [
+    "https://mushijingi.jimdofree.com/q-a-%E3%82%88%E3%81%8F%E3%81%82%E3%82%8B%E8%B3%AA%E5%95%8F/%E7%AC%AC%EF%BC%96%E5%BC%BE%E3%81%AE%E3%82%AB%E3%83%BC%E3%83%89%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/"
+  ],
+  "engine": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "cpu": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "human": [
+    "server/browser/final-continuous.cjs"
+  ],
+  "online": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "serialization": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "unresolvedRulings": [],
+  "notes": "Local and projected board checks; see named browser scenario."
+};
+
+module.exports.set8_033 = {
+  "id": "set8_033",
+  "name": "トノサマバッタ",
+  "status": "PLAYABLE",
+  "audited": false,
+  "image": "https://mushijingi.com/images/card/534.jpg",
+  "sourceProvenance": "Catalog record set8_033 and executable final-wave scenario.",
+  "officialRulings": [
+    "https://mushijingi.jimdofree.com/",
+    "https://mushijingi.jimdofree.com/q-a-%E3%82%88%E3%81%8F%E3%81%82%E3%82%8B%E8%B3%AA%E5%95%8F-1/"
+  ],
+  "engine": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "cpu": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "human": [
+    "server/browser/final-continuous.cjs"
+  ],
+  "online": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "serialization": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "unresolvedRulings": [],
+  "notes": "Local and projected board checks; see named browser scenario."
+};
+
+module.exports.set8_034 = {
+  "id": "set8_034",
+  "name": "カツオゾウムシ",
+  "status": "PLAYABLE",
+  "audited": false,
+  "image": "https://mushijingi.com/images/card/535.jpg",
+  "sourceProvenance": "Catalog record set8_034 and executable final-wave scenario.",
+  "officialRulings": [
+    "https://mushijingi.jimdofree.com/",
+    "https://mushijingi.jimdofree.com/q-a-%E3%82%88%E3%81%8F%E3%81%82%E3%82%8B%E8%B3%AA%E5%95%8F-1/"
+  ],
+  "engine": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "cpu": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "human": [
+    "server/browser/final-continuous.cjs"
+  ],
+  "online": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "serialization": [
+    "server/test/final-continuous.test.cjs"
+  ],
+  "unresolvedRulings": [],
+  "notes": "Local and projected board checks; see named browser scenario."
+};

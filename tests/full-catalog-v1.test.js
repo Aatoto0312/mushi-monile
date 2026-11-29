@@ -129,10 +129,9 @@ runner.test('Every future set has safe Card Detail data and no internal leaks', 
   });
 });
 
-runner.test('Audited SET2-SET3 and SET4 alpha cards are Battle-ready while unaudited cards remain unavailable', function () {
+runner.test('Published SET2–SET4 decks can battle and saved decks with a partial definition cannot', function () {
   var cards = catalog.fromRegistry(buildRegistry());
   var set2 = cards.filter(function (card) { return card.set === 'BOOSTER_SET_2'; });
-  var future = cards.filter(function (card) { return /^BOOSTER_SET_[3-7]$/.test(card.set); });
   var deck = core.createDeck({ deckId: 'deck:set2-playable', deckName: '第2弾', cardDataVersion: 'card-registry/1', rulesetId: 'ruleset:standard:v1' });
   for (var i = 0; i < 10; i += 1) {
     deck = core.addCatalogCard(deck, set2[i]);
@@ -148,13 +147,12 @@ runner.test('Audited SET2-SET3 and SET4 alpha cards are Battle-ready while unaud
   var set4Deck = core.createDeck({ deckId: 'deck:set4-alpha', deckName: '第4弾α', cardDataVersion: 'card-registry/1', rulesetId: 'ruleset:standard:v1' });
   for (var a = 0; a < 10; a += 1) { set4Deck = core.addCatalogCard(set4Deck, set4Playable[a]); set4Deck = core.addCatalogCard(set4Deck, set4Playable[a]); }
   runner.assert(core.validateDeck(set4Deck, cards).battleReady, 'audited SET4 alpha deck can battle');
-  future = cards.filter(function (card) { return /^BOOSTER_SET_[5-7]$/.test(card.set) || (card.set === 'BOOSTER_SET_4' && !card.playable); });
-  var futureDeck = core.createDeck({ deckId: 'deck:future', deckName: '未実装弾', cardDataVersion: 'card-registry/1', rulesetId: 'ruleset:standard:v1' });
-  for (var j = 0; j < 10; j += 1) {
-    futureDeck = core.addCatalogCard(futureDeck, future[j]);
-    futureDeck = core.addCatalogCard(futureDeck, future[j]);
-  }
-  validation = core.validateDeck(futureDeck, cards);
+  var partial = catalog.fromDefinition(new CardDefinition({
+    id:'fixture_partial_insect', name:'検証用の未実装虫', set:'FIXTURE', type:'INSECT', implementationStatus:CardStatus.PARTIAL
+  }));
+  var futureDeck = JSON.parse(JSON.stringify(set3Deck));
+  futureDeck.cards[0] = {printingId:partial.printingId, canonicalCardId:partial.cardId, quantity:2};
+  validation = core.validateDeck(futureDeck, cards.concat(partial));
   runner.assert(validation.storable, 'future deck saves');
   runner.assert(!validation.battleReady, 'future deck cannot battle');
   runner.assert(validation.warnings.some(function (warning) { return warning.indexOf('対戦未対応') !== -1; }), 'natural reason');

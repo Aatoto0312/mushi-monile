@@ -94,7 +94,7 @@
     if(busy)return;
     const d=current.battle.decision;if(!d){if(decisionVersion!==null)closeOverlay();decisionVersion=null;return;}
     if(decisionVersion===current.room.version&&$('overlay').open)return;decisionVersion=current.room.version;
-    const body=openOverlay('カードを選択'),summary=document.createElement('p');summary.textContent=d.min+'〜'+d.max+'枚を順に選択してください。';body.append(summary);
+    const body=openOverlay('カードを選択'),summary=document.createElement('p');summary.textContent=(d.prompt?d.prompt+'。':'')+d.min+'〜'+d.max+'枚を順に選択してください。';body.append(summary);
     const selected=[],choices=document.createElement('div');choices.className='online-choice-list';
     const confirm=button('選択を決定',()=>act({id:d.actionId},selected.slice()),'CONFIRM_SELECTION');
     function refresh(){confirm.disabled=!connected||busy||selected.length<d.min||selected.length>d.max||(d.exact!=null&&selected.length!==d.exact);for(const b of choices.children){const order=selected.indexOf(b.dataset.ref);b.setAttribute('aria-pressed',String(order>=0));b.textContent=b.dataset.label+(order>=0?' ['+(order+1)+']':'');}}

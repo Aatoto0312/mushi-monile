@@ -16,12 +16,13 @@
   //   - 対象虫が FIELD を離れたら、紐付く強化カードを所有者の DISCARD へ移動する。
 
   // 有効な statModifier の量(stat === 'AP'|'HP')を合算する。
-  function getStatModifierTotal(state, instance, stat) {
+  function getStatModifierTotal(state, instance, stat, skill) {
     var arr = instance.statModifiers || [];
     var total = 0;
     for (var i = 0; i < arr.length; i++) {
       var m = arr[i];
       if (m.stat !== stat) { continue; }
+      if (stat === 'AP' && m.growthSkill && (!skill || m.growthSkill !== skill.id)) continue;
       if (!isStatModifierActive(state, m)) { continue; }
       total += (m.amount || 0);
     }
@@ -40,7 +41,7 @@
     state.playerOrder.some(function(pid){if(state.player(pid).field.indexOf(instance)!==-1){controllerId=pid;return true;}return false;});
     if (!controllerId) { controllerId=instance.ownerId; }
     if(global.areInsectKeywordSkillsSuppressed&&global.areInsectKeywordSkillsSuppressed(state,instance)){return 0;}
-    var player=state.player(controllerId),def=global.getCardDefinition(instance.cardId),total=0;
+    var player=state.player(controllerId),def=global.getInstanceDefinition(instance),total=0;
     (def&&def.continuousStatModifiers||[]).forEach(function(rule){
       if((rule.stats||[]).indexOf(stat)===-1){return;}
       if(rule.type==='OWN_TERRITORY_COUNT'){total+=player.territory.length*rule.multiplier;}
@@ -51,19 +52,19 @@
       if(rule.type==='OWN_FACE_UP_FOOD_FAMILY_COUNT'){
         total+=player.food.filter(function(card){
           if(card.faceDown){return false;}
-          var foodDef=global.getCardDefinition(card.cardId);
+          var foodDef=global.getInstanceDefinition(card);
           return foodDef&&foodDef.type==='INSECT'&&(foodDef.tags||[]).some(function(tag){return tag===rule.familySuffix||tag.endsWith(rule.familySuffix);});
         }).length*rule.multiplier;
       }
       if(rule.type==='OWN_FACE_UP_FOOD_ALL_COLORS'){
-        var colors={};player.food.forEach(function(card){if(!card.faceDown){var foodDef=global.getCardDefinition(card.cardId);if(foodDef){colors[global.getEffectiveColor?global.getEffectiveColor(card):foodDef.color]=true;}}});
+        var colors={};player.food.forEach(function(card){if(!card.faceDown){var foodDef=global.getInstanceDefinition(card);if(foodDef){colors[global.getEffectiveColor?global.getEffectiveColor(card,state):foodDef.color]=true;}}});
         if((rule.colors||[]).every(function(color){return colors[color];})){total+=rule.amount;}
       }
       if(rule.type==='OWN_FOOD_MINIMUM'&&player.food.length>=rule.minimum){total+=rule.amount;}
       if(rule.type==='HAS_ATTACHMENT'&&(instance.attachments||[]).length>0){total+=rule.amount;}
       if(rule.type==='OWN_FIELD_CARD_ID'&&player.field.some(function(card){return !card.faceDown&&card.cardId===rule.cardId;})){total+=rule.amount;}
       if(rule.type==='OWN_DISCARD_COLORS'){
-        var present={};player.discard.forEach(function(card){var discarded=!card.faceDown&&global.getCardDefinition(card.cardId);if(discarded){present[discarded.color]=true;}});
+        var present={};player.discard.forEach(function(card){var discarded=!card.faceDown&&global.getInstanceDefinition(card);if(discarded){present[discarded.color]=true;}});
         if((rule.colors||[]).every(function(color){return present[color];})){total+=rule.amount;}
       }
     });
@@ -76,7 +77,7 @@
     filter = filter || {};
     return state.player(playerId).discard.filter(function (card) {
       if (card.faceDown) return false;
-      var def = global.getCardDefinition(card.cardId);
+      var def = global.getInstanceDefinition(card);
       if (!def || (filter.cardType && def.type !== filter.cardType)) return false;
       if (filter.color && def.color !== filter.color) return false;
       var suppressed = global.areInsectKeywordSkillsSuppressed && global.areInsectKeywordSkillsSuppressed(state, card);
@@ -92,6 +93,68 @@
 
   // 有効な AP 修飾を合算した総AP量を返す。
   // baseAp は通常、技の baseAp。攻撃のたびに再計算される。
+  function activeFieldFamilyGuard(state, host) {
+    var def = global.getInstanceDefinition(host);
+    var rule = def && def.fieldFamilyGuard;
+    if (!rule || host.zone !== 'FIELD' || host.faceDown || global.areInsectKeywordSkillsSuppressed(state,host)) return null;
+    return state.player(host.controllerId || host.ownerId).field.some(function(ally) {
+      var allyDef = !ally.faceDown && global.getInstanceDefinition(ally);
+      return allyDef && allyDef.type === 'INSECT' && allyDef.tags.includes(rule.family);
+    }) ? rule : null;
+  }
+
+  function refreshFieldFamilyGuards(state) {
+    var lethal = [];
+    state.playerOrder.forEach(function(pid) {
+      state.player(pid).field.forEach(function(host) {
+        var def = global.getInstanceDefinition(host);
+        if (!def || !def.fieldFamilyGuard || host.faceDown) return;
+        var rule = activeFieldFamilyGuard(state,host);
+        var bonus = rule ? rule.amount : 0;
+        var previous = host.runtimeFlags.fieldFamilyHp || 0;
+        host.runtimeFlags.fieldFamilyHp = bonus;
+        host.currentHp += bonus - previous;
+        if (bonus < previous && host.currentHp <= 0) lethal.push(host);
+      });
+    });
+    global.queueConditionalHpChecks(state,lethal);
+  }
+
+  function attachmentStatAmount(state, host, effect) {
+    if (state && effect.foodThreshold &&
+        state.player(host.controllerId || host.ownerId).food.length >= effect.foodThreshold.minimum) {
+      return effect.foodThreshold.amount;
+    }
+    return effect.amount || 0;
+  }
+
+  // Track each live source independently. Copies use the amount sampled on attachment.
+  function snapshotFoodAttachmentHp(state) {
+    var snapshots = [];
+    state.playerOrder.forEach(function(pid) {
+      state.player(pid).field.forEach(function(host) {
+        (host.attachments || []).forEach(function(attachment) {
+          var def = global.getCardDefinition(attachment.cardId);
+          var effect = def && def.enhancementEffects.find(function(e){ return e.stat === 'HP' && e.foodThreshold; });
+          if (effect) snapshots.push({host:host, attachment:attachment, effect:effect, amount:attachmentStatAmount(state,host,effect)});
+        });
+      });
+    });
+    return snapshots;
+  }
+
+  function refreshFoodAttachmentHp(state, snapshots) {
+    var lethal = [];
+    snapshots.forEach(function(item) {
+      var host = item.host;
+      if (host.zone !== 'FIELD' || !host.attachments.includes(item.attachment)) return;
+      var difference = attachmentStatAmount(state,host,item.effect) - item.amount;
+      host.currentHp += difference * (global.getInstanceDefinition(host).attachmentStatMultiplier || 1);
+      if (difference < 0 && host.currentHp <= 0 && !lethal.includes(host)) lethal.push(host);
+    });
+    global.queueConditionalHpChecks(state,lethal);
+  }
+
   function getEffectiveAP(state, instance, baseAp, skill) {
     if (skill && skill.dynamicAp) {
       var rule = skill.dynamicAp;
@@ -108,8 +171,8 @@
       var player = state.player(controllerId);
       if (rule.type === 'FOOD_COLOR_COUNT') {
         baseAp = player.food.filter(function (card) {
-          var def = global.getCardDefinition(card.cardId);
-          var color = global.getEffectiveColor ? global.getEffectiveColor(card) : def && def.color;
+          var def = global.getInstanceDefinition(card);
+          var color = global.getEffectiveColor ? global.getEffectiveColor(card,state) : def && def.color;
           return !card.faceDown && def && color === rule.color;
         }).length * rule.multiplier;
       } else if (rule.type === 'FILTERED_DISCARD_COUNT') {
@@ -120,27 +183,28 @@
         baseAp = player.field.filter(function (card) { return !card.faceDown; }).length * rule.multiplier;
       } else if (rule.type === 'OWN_FIELD_COLOR_COUNT') {
         baseAp = player.field.filter(function (card) {
-          var def = !card.faceDown && global.getCardDefinition(card.cardId);
+          var def = !card.faceDown && global.getInstanceDefinition(card);
           return def && def.color === rule.color;
         }).length * rule.multiplier;
       } else if(rule.type==='OWN_FIELD_FAMILY_SUFFIX_COUNT'){
-        baseAp=player.field.filter(function(card){var def=!card.faceDown&&global.getCardDefinition(card.cardId);return def&&(def.tags||[]).some(function(tag){return tag.slice(-rule.familySuffix.length)===rule.familySuffix;});}).length*rule.multiplier;
+        baseAp=player.field.filter(function(card){var def=!card.faceDown&&global.getInstanceDefinition(card);return def&&(def.tags||[]).some(function(tag){return tag.slice(-rule.familySuffix.length)===rule.familySuffix;});}).length*rule.multiplier;
       } else if (rule.type === 'PARTNER_PRESENT') {
         baseAp = rule.base + (player.field.some(function (card) {
           return !card.faceDown && card.cardId === rule.cardId;
         }) ? rule.bonus : 0);
       }
     }
-    var total = (baseAp || 0) + getStatModifierTotal(state, instance, 'AP') + getContinuousStatTotal(state,instance,'AP');
+    var guard = activeFieldFamilyGuard(state,instance);
+    var total = (guard ? guard.amount : 0) + (baseAp || 0) + getStatModifierTotal(state, instance, 'AP', skill) + getContinuousStatTotal(state,instance,'AP');
     var attachments = instance.attachments || [];
-    var hostDefinition=global.getCardDefinition?global.getCardDefinition(instance.cardId):null;
+    var hostDefinition=global.getCardDefinition?global.getInstanceDefinition(instance):null;
     var attachmentMultiplier=hostDefinition&&hostDefinition.attachmentStatMultiplier||1;
     for (var i = 0; i < attachments.length; i++) {
       var def = global.getCardDefinition ? global.getCardDefinition(attachments[i].cardId) : null;
       var effects = def && def.enhancementEffects ? def.enhancementEffects : [];
       for (var j = 0; j < effects.length; j++) {
         if (effects[j] && effects[j].stat === 'AP') {
-          total += (effects[j].amount || 0)*attachmentMultiplier;
+          total += attachmentStatAmount(state, instance, effects[j])*attachmentMultiplier;
         }
       }
       (attachments[i].runtimeFlags && attachments[i].runtimeFlags.copiedStatEffects || []).forEach(function(effect){if(effect.stat==='AP'){total+=(effect.amount||0)*attachmentMultiplier;}});
@@ -152,11 +216,15 @@
   // baseHp + 既存 hpBonus 修飾 + 紐付く強化カードの HP 修飾 を合算する。
   function calculateMaxHp(instance, state) {
     var base = instance.baseHp != null ? instance.baseHp : 0;
+    if (instance.attachments && instance.attachments.length) {
+      var printed=global.getCardDefinition(instance.cardId), effective=global.getInstanceDefinition(instance);
+      if(printed && effective!==printed)base+=effective.baseHp-printed.baseHp;
+    }
     var hpBonus = (instance.modifiers && instance.modifiers.hpBonus) || 0;
-    var sum = base + hpBonus + (state ? getStatModifierTotal(state, instance, 'HP') + getContinuousStatTotal(state,instance,'HP') : 0);
+    var sum = base + hpBonus + (instance.runtimeFlags && instance.runtimeFlags.fieldFamilyHp || 0) + (state ? getStatModifierTotal(state, instance, 'HP') + getContinuousStatTotal(state,instance,'HP') : 0);
     // 紐付く強化カードの HP 修飾
     var attachments = instance.attachments || [];
-    var hostDefinition=global.getCardDefinition?global.getCardDefinition(instance.cardId):null;
+    var hostDefinition=global.getCardDefinition?global.getInstanceDefinition(instance):null;
     var attachmentMultiplier=hostDefinition&&hostDefinition.attachmentStatMultiplier||1;
     for (var i = 0; i < attachments.length; i++) {
       var att = attachments[i];
@@ -165,7 +233,7 @@
       for (var j = 0; j < def.enhancementEffects.length; j++) {
         var e = def.enhancementEffects[j];
         if (e && e.stat === 'HP') {
-          sum += (e.amount || 0)*attachmentMultiplier;
+          sum += attachmentStatAmount(state, instance, e)*attachmentMultiplier;
         }
       }
       (att.runtimeFlags && att.runtimeFlags.copiedStatEffects || []).forEach(function(effect){if(effect.stat==='HP'){sum+=(effect.amount||0)*attachmentMultiplier;}});
@@ -240,6 +308,11 @@
     }
   }
 
+  global.activeFieldFamilyGuard = activeFieldFamilyGuard;
+  global.refreshFieldFamilyGuards = refreshFieldFamilyGuards;
+  global.attachmentStatAmount = attachmentStatAmount;
+  global.snapshotFoodAttachmentHp = snapshotFoodAttachmentHp;
+  global.refreshFoodAttachmentHp = refreshFoodAttachmentHp;
   global.countVisibleDiscardCards = countVisibleDiscardCards;
   global.getStatModifierTotal = getStatModifierTotal;
   global.getEffectiveAP = getEffectiveAP;
