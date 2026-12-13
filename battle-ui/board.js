@@ -13,6 +13,31 @@
    <footer class="rail"><button data-role="all-actions">操作一覧</button><button data-role="menu">ログ・設定</button><button id="end" class="primary" data-role="end">ターン終了</button></footer>
   </main><dialog id="sheet" aria-label="カード・操作"><header><div><small data-role="kicker"></small><h1 data-role="title"></h1></div><button id="close" data-role="close" aria-label="閉じる">×</button></header><div id="sheet-body" data-role="body"></div><footer id="sheet-actions" data-role="footer" hidden></footer></dialog>`;
   const $=name=>host.querySelector('[data-role="'+name+'"]'),arena=host.querySelector('.arena'),dialog=host.querySelector('dialog');
+  const motion=root.createBattleMotion(host);
+  const key='mushi.battle.theme.v3';
+  const themes={competition:'C　競技型',forest:'D　幻想型',classic:'A案 v2'};
+  function applyTheme(id){
+    host.parentElement.dataset.theme=Object.hasOwn(themes,id)?id:'classic';
+  }
+  try {applyTheme(localStorage.getItem(key));} catch {applyTheme('classic');}
+  function themeSettings(){
+    const body=open('盤面テーマ');
+    body.append(button('旧UIに切り替え',()=>{
+      dismiss();
+      if(ctx.mode==='cpu')root.MushiCpuBattle.useLegacy(true);
+      else document.querySelector('[data-ui-choice="legacy"]').click();
+    }));
+    for(const [id,label] of Object.entries(themes)){
+      const choice=button(label,()=>{
+        applyTheme(id);
+        try {localStorage.setItem(key,id);} catch { /* This match only. */ }
+        dismiss();
+      });
+      choice.dataset.swatch=id;
+      choice.setAttribute('aria-pressed',String(id===host.parentElement.dataset.theme));
+      body.append(choice);
+    }
+  }
   if(options.arenaLabel)arena.setAttribute('aria-label',options.arenaLabel);
   let ctx,view,vm,version,selected=null,targetGroup=null,expanded=!!options.handExpanded,chosen=[];
   const definition=id=>root.getCardDefinition(id);
@@ -131,10 +156,10 @@
   }
   $('hand-toggle').onclick=()=>{expanded=!expanded;draw();};$('all-actions').onclick=allActions;
   function showPublicLog(){const body=open('対戦ログ','公開情報のみ / 時系列');const entries=view.battle.publicLog||[];if(!entries.length)body.textContent='公開行動はまだありません。';for(const entry of entries){const line=document.createElement('p');line.textContent='T'+entry.turn+' '+entry.text;body.append(line);}body.scrollTop=body.scrollHeight;}
-  host.querySelectorAll('[data-role="menu"]').forEach(b=>b.onclick=()=>{const body=open('対戦メニュー');body.append(button('対戦ログ',showPublicLog),button('設定・退出など',()=>{dismiss();ctx.menu();}));});
+  host.querySelectorAll('[data-role="menu"]').forEach(b=>b.onclick=()=>{const body=open('対戦メニュー');body.append(button('対戦ログ',showPublicLog),button('盤面テーマ',themeSettings),motion.setting(),button('設定・退出など',()=>{dismiss();ctx.menu();}));});
   $('back').onclick=()=>{const enhancement=targetGroup?.actions.every(a=>a.kind==='ENHANCE');targetGroup=null;draw();if(enhancement)showCard();else showSkills();};$('cancel').onclick=cancel;$('close').onclick=cancel;
   dialog.addEventListener('cancel',e=>{e.preventDefault();cancel();});
-  return {render(next){const changed=view!==next.view||version!==next.view.room.version;ctx=next;view=next.view;vm=P.board(view.battle,definition);if(changed||!next.connected||next.busy){version=view.room.version;selected=null;targetGroup=null;dismiss();}draw();if(!dialog.open){if(vm.decision)showDecision();else if(vm.actions.some(a=>a.kind==='CHOICE'||a.kind==='TERRITORY_CHOICE'))showChoice();}},reset:cancel};
+  return {render(next){const changed=view!==next.view||version!==next.view.room.version;ctx=next;view=next.view;vm=P.board(view.battle,definition);if(changed||!next.connected||next.busy){version=view.room.version;selected=null;targetGroup=null;dismiss();}draw();motion.update(next);if(!dialog.open){if(vm.decision)showDecision();else if(vm.actions.some(a=>a.kind==='CHOICE'||a.kind==='TERRITORY_CHOICE'))showChoice();}},reset(){motion.reset();cancel();}};
  }
  root.MushiBattleBoard={create};
 })(window);
