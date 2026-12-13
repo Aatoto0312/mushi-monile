@@ -45,6 +45,7 @@ for(const engine of ['chromium','webkit']) test(engine+' both battle boards show
   for(const id of ['btn-vs-cpu','btn-deck-p1-kabuto','btn-deck-p2-okama']) await page.locator('#'+id).click();
   await page.locator('#cpu-b-shell').waitFor();
   await page.evaluate(setup);
+  await require('./field-geometry.cjs')(page);
   const field=id=>page.locator('[data-role="own-field"] [data-card-id="'+id+'"]');
   const hand=id=>page.locator('[data-role="hand"] [data-card-id="'+id+'"]');
   assert.match(await field('set6_014').innerText(),/300/);

@@ -85,6 +85,7 @@ async function newBoard(a,b,base){
     assert.equal(await list.locator('button').count(),expectedCount);
     await list.locator('button').filter({hasText:label}).click();await p.locator('[data-kind=CONFIRM_SELECTION]').click();
   }
+  await require('./field-geometry.cjs')(a);
   await card(a,'own-field','set8_031').click();await a.getByRole('button',{name:'攻撃する',exact:true}).click();
   await a.locator('[data-skill]').filter({hasText:'神隠し'}).click();await card(a,'other-field','kabutomushi').click();
   await choose(a,'ナミテントウ',2);
